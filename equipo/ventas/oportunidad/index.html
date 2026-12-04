@@ -143,8 +143,10 @@
       <aside class="lado">
         <div class="caja valor"><small>Valor de la oportunidad</small><b id="vMonto">—</b><small id="vFuente"></small>
           <div class="pond"><small>Ponderado por probabilidad</small><b id="vPond">—</b></div></div>
-        <div class="caja carpeta"><small style="color:var(--muted)">Carpeta en el disco</small><code id="vCarpeta"></code>
-          <button type="button" class="btn" id="bCopiar">Copiar nombre</button></div>
+        <div class="caja carpeta"><small style="color:var(--muted)">Carpeta de la oportunidad (preventa)</small><code id="vCarpeta"></code>
+          <button type="button" class="btn" id="bCopiar">Copiar nombre</button>
+          <div id="vCarpetaCotBox" hidden><small style="color:var(--muted)">Carpeta de la cotización</small><code id="vCarpetaCot"></code>
+          <button type="button" class="btn" id="bCopiarCot">Copiar nombre</button></div></div>
         <div class="caja liga" id="vLead" hidden></div>
       </aside>
     </div>
@@ -240,12 +242,22 @@ function pintarValor(){
 }
 function pintarCarpeta(){
   const vig=vigentes()[0],c=clientes.find(x=>x.id===$('o_cliente_id').value);
-  const corto=s=>(s||'').replace(/\b(S\.?A\.?C?\.?|S\.?R\.?L\.?|E\.?I\.?R\.?L\.?|S\.?A\.?A\.?)\s*$/i,'').trim().split(/\s+/).slice(0,2).join(' ').toUpperCase();
-  const lin=($('o_productos').value||'').split(/[,/]/).map(s=>s.trim()).filter(Boolean).join('-');
+  // Nombres de carpeta sin tildes ni ñ (regla 5 de 00_Control).
+  const plano=s=>(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const corto=s=>plano(s).replace(/\b(S\.?A\.?C?\.?|S\.?R\.?L\.?|E\.?I\.?R\.?L\.?|S\.?A\.?A\.?)\s*$/i,'').trim().split(/\s+/).slice(0,2).join(' ').toUpperCase();
+  const lin=plano($('o_productos').value||'').split(/[,/]/).map(s=>s.trim()).filter(Boolean).join('-');
+  const cli=corto(c?.nombre)||'CLIENTE',prod=lin||'Producto';
+  // Oportunidad: 30_Ventas/34_Oportunidades/AAAA/OP-AAAA-NNNN - CLIENTE - Lineas
+  const anioOp=(op?.numero||'').match(/-(\d{4})-/)?.[1]||new Date().getFullYear();
+  const nOp=op?.numero?`${op.numero} - ${cli} - ${prod}`:'';
+  $('vCarpeta').textContent=nOp?`30_Ventas/34_Oportunidades/${anioOp}/${nOp}`:'Se define al guardar (toma el número OP).';
+  $('bCopiar').hidden=!nOp;$('bCopiar').dataset.v=nOp;
+  // Cotización: 30_Ventas/31_Cotizaciones/AAAA/COT-AAAA-NNNN - CLIENTE - Lineas
   const anio=(vig?.numero||'').match(/-(\d{4})-/)?.[1]||new Date().getFullYear();
-  const nombre=vig?`${vig.numero} - ${corto(c?.nombre)||'CLIENTE'} - ${lin||'Producto'}`:'';
-  $('vCarpeta').textContent=vig?`30_Ventas/31_Cotizaciones/${anio}/${nombre}`:'Se define al crear la cotización.';
-  $('bCopiar').hidden=!vig;$('bCopiar').dataset.v=nombre;
+  const nombre=vig?`${vig.numero} - ${cli} - ${prod}`:'';
+  $('vCarpetaCotBox').hidden=!vig;
+  $('vCarpetaCot').textContent=vig?`30_Ventas/31_Cotizaciones/${anio}/${nombre}`:'';
+  $('bCopiarCot').dataset.v=nombre;
 }
 // Una entrada por número de cotización: su revisión más alta.
 function vigentes(){
@@ -412,7 +424,7 @@ document.querySelector('main').addEventListener('input',e=>{if(e.target.closest(
   if(e.target.id==='o_productos'){pintarCarpeta();pintarCabeza()}});
 $('o_cliente_id').addEventListener('change',()=>{opcionesContacto();pintarCabeza();pintarCarpeta()});
 $('o_contacto_id').addEventListener('change',pintarCabeza);
-$('bCopiar').onclick=async()=>{try{await navigator.clipboard.writeText($('bCopiar').dataset.v);toast('Nombre de carpeta copiado')}catch(e){toast('No se pudo copiar',true)}};
+['bCopiar','bCopiarCot'].forEach(id=>$(id).onclick=async()=>{try{await navigator.clipboard.writeText($(id).dataset.v);toast('Nombre de carpeta copiado')}catch(e){toast('No se pudo copiar',true)}});
 window.addEventListener('beforeunload',e=>{if(sucio){e.preventDefault();e.returnValue=''}});
 
 (async()=>{
