@@ -724,7 +724,7 @@ if (!window.supabase || !window.supabase.createClient) {
 }
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const PAGO_BD = { qr:"qr", qrpos:"qrpos", tarjeta:"tarjeta", efectivo:"efectivo" };
+const PAGO_BD = { qr:"qr", qrpos:"qrpos", tarjeta:"tarjeta", efectivo:"efectivo", cortesia:"cortesia" };
 
 /* ---------- estado ---------- */
 const S = {
@@ -814,6 +814,8 @@ function guardarCostosLocales(id, c){
 }
 function mapOrden(o, items){
   const ts = o.creado_en;
+  // Una cortesía es venta a costo cero: el stock baja, la caja no suma.
+  if (o.medio_pago === "cortesia"){ o = Object.assign({}, o, { total:0 }); (items || []).forEach(i => { i.subtotal = 0; }); }
   return { id:o.id, num:o.numero, ts, dia:o.dia, hora:hhDe(new Date(ts)),
            items:items || [], total:o.total == null ? null : +o.total,
            pago:o.medio_pago, estado:o.estado, nota:o.nota || "",
@@ -1544,7 +1546,10 @@ const PAGOS = [
   { id:"qr",        nombre:"QR Yape / Plin", corto:"QR Yape/Plin", color:"var(--p-qr)",        hex:"#9085e9" },
   { id:"qrpos",     nombre:"QR POS",         corto:"QR POS",       color:"var(--p-pos)",      hex:"#199e70" },
   { id:"tarjeta",   nombre:"Tarjeta",        corto:"Tarjeta",      color:"var(--p-tarjeta)",  hex:"#3987e5" },
-  { id:"efectivo",  nombre:"Efectivo",       corto:"Efectivo",     color:"var(--p-efectivo)", hex:"#c98500" }
+  { id:"efectivo",  nombre:"Efectivo",       corto:"Efectivo",     color:"var(--p-efectivo)", hex:"#c98500" },
+  /* Cortesía: pedido regalado (jalar gente, almuerzo del equipo). Cobra S/ 0
+     pero descuenta stock igual que una venta: consumoOrden no mira el pago. */
+  { id:"cortesia",  nombre:"Cortesía (S/ 0)", corto:"Cortesía",    color:"#d0508a",           hex:"#d0508a" }
 ];
 const PAGO = Object.fromEntries(PAGOS.map(p => [p.id, p]));
 
