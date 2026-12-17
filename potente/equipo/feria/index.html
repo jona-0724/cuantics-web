@@ -2166,7 +2166,8 @@ function tabInventario(){
    cuenta: cómo se cuenta en el stand →
      "pu"  paquetes cerrados + unidades sueltas
      "kg"  kilos
-     "paq" paquetes, con decimales (media bolsa = 0.5)
+     "paq" paquetes, con decimales (media bolsa = 0.5, medio tupper = 0.5)
+     "u"   unidades sueltas (tomates), con decimales
      "L"   litros                                                         */
 const INSUMOS = [
   { id:"pan",         n:"Pan brioche",            uso:"u",      paq:15,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 15",        cuenta:"pu" },
@@ -2176,14 +2177,20 @@ const INSUMOS = [
   { id:"cheddar",     n:"Queso cheddar",          uso:"slices", paq:12,    pn:"paquete",pnp:"paquetes", pdesc:"paquete de 12 slices",cuenta:"pu" },
   { id:"papas",       n:"Papas nativas",          uso:"g",      paq:2500,  pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 2.5 kg",    cuenta:"kg" },
   { id:"papas_hilo",  n:"Papas al hilo",          uso:"g",      paq:500,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 500 g",     cuenta:"kg" },
-  { id:"lechuga",     n:"Lechuga",                uso:"g",      paq:1200,  pn:"bola",   pnp:"bolas",    pdesc:"bola de ~1.2 kg",    cuenta:"kg" },
-  { id:"tomate",      n:"Tomate",                 uso:"g",      paq:1000,  pn:"kilo",   pnp:"kilos",    pdesc:"por kilo",           cuenta:"kg" },
+  // La lechuga crespa llega deshojada y desinfectada en tuppers: se cuentan tuppers.
+  { id:"lechuga",     n:"Lechuga (hojas)",        uso:"hojas",  paq:25,    pn:"tupper", pnp:"tuppers",  pdesc:"tupper de ~25 hojas",cuenta:"paq" },
+  // El tomate se cuenta por unidad; se compra por kilo (~7 tomates).
+  { id:"tomate",      n:"Tomate",                 uso:"tomates",paq:7,     pn:"kilo",   pnp:"kilos",    pdesc:"~7 tomates por kilo",cuenta:"u" },
   { id:"mantequilla", n:"Mantequilla",            uso:"g",      paq:500,   pn:"barra",  pnp:"barras",   pdesc:"barra de 500 g",     cuenta:"kg" },
   { id:"maracuya",    n:"Concentrado maracuyá",   uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa 2 L, rinde 12 L",cuenta:"paq", refresco:true },
   { id:"chicha",      n:"Concentrado chicha",     uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa 2 L, rinde 12 L",cuenta:"paq", refresco:true },
   { id:"agua",        n:"Agua de mesa",           uso:"ml",     paq:7000,  pn:"bidón",  pnp:"bidones",  pdesc:"bidón de 7 L",       cuenta:"L" },
   { id:"vaso12",      n:"Vasos 12 oz",            uso:"u",      paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
   { id:"vaso9",       n:"Vasos 9 oz",             uso:"u",      paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
+  { id:"mayonesa",    n:"Mayonesa",               uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
+  { id:"ketchup",     n:"Kétchup",                uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
+  { id:"mostaza",     n:"Mostaza",                uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
+  { id:"aji",         n:"Ají",                    uso:"g",      paq:400,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de ~400 g",    cuenta:"paq", salsa:true },
   { id:"aceite",      n:"Aceite",                 uso:"ml",     paq:18000, pn:"bidón",  pnp:"bidones",  pdesc:"bidón de 18 L",      cuenta:"L", manual:true }
 ];
 const insumo = id => INSUMOS.find(x => x.id === id);
@@ -2192,7 +2199,7 @@ const insumo = id => INSUMOS.find(x => x.id === id);
 const PAPAS_COMBO = 190;     // porción de papas del Combo Potente (receta 7.0)
 const PAPAS_SUELTA = 250;    // Papas Crujientes sola: no está en el Excel, supuesto
 const REC_STOCK = {
-  burger:           [["pan",1],["hamburguesa",2],["cheddar",2],["lechuga",18],["tomate",41],["mantequilla",40]],
+  burger:           [["pan",1],["hamburguesa",2],["cheddar",2],["lechuga",1],["tomate",0.27],["mantequilla",40]],
   hotdog:           [["pan",1],["salchicha",1],["papas_hilo",20]],
   choripan:         [["pan",1],["chorizo",1],["papas_hilo",20]],
   salchipapa:       [["salchicha",2],["papas",380]],
@@ -2236,9 +2243,31 @@ function recetaStock(sku, o){
   if (sku === "combo_pancho") return REC_STOCK.pancho.concat(recBebida(9, o.sabor));
   return [];
 }
+/* Salsas: no son de receta sino de lo que marca caja en cada línea. Es un
+   estimado (en el stand se sirve a ojo): el conteo de bolsas lo corrige.
+   Marcada → SALSA_G gramos de esa. Sin marcar ("como en la receta") → la
+   porción de siempre. "Sin salsa" → nada. */
+const SALSA_G = 15;
+const SALSA_DEF = [["mayonesa",10],["ketchup",10],["mostaza",10],["aji",5]];
+function salsaId(nombre){
+  if (/mayo/i.test(nombre)) return "mayonesa";
+  if (/k[eé]tch/i.test(nombre)) return "ketchup";
+  if (/mostaza/i.test(nombre)) return "mostaza";
+  if (/aj[ií]/i.test(nombre)) return "aji";
+  return null;
+}
+function salsasDe(i){
+  const p = CARTA.find(x => x.sku === i.sku);
+  if (p && !p.salsas) return [];
+  const sel = i.salsas || [];
+  if (sel.indexOf(SIN_SALSA) >= 0) return [];
+  if (!sel.length) return SALSA_DEF;
+  return sel.map(salsaId).filter(Boolean).map(id => [id, SALSA_G]);
+}
 function consumoOrden(o){
   const c = {};
-  o.items.forEach(i => recetaStock(i.sku, i.opts).forEach(([k, q]) => { c[k] = (c[k] || 0) + q * (i.qty || 0); }));
+  o.items.forEach(i => recetaStock(i.sku, i.opts).concat(salsasDe(i))
+    .forEach(([k, q]) => { c[k] = (c[k] || 0) + q * (i.qty || 0); }));
   return c;
 }
 
@@ -2251,7 +2280,10 @@ function fmtStock(ins, x){
   if (ins.cuenta === "pu") return { v:Math.round(x) + " " + ins.uso, s:"≈ " + enPaq + " · " + ins.pdesc };
   if (ins.cuenta === "kg") return { v:r1(x / 1000) + " kg", s:"≈ " + enPaq + " · " + ins.pdesc };
   if (ins.cuenta === "L")  return { v:r1(x / 1000) + " L", s:"≈ " + enPaq + " · " + ins.pdesc };
-  return { v:enPaq, s:"≈ " + Math.round(x / 1000) + " L de refresco · " + ins.pdesc };
+  if (ins.cuenta === "u")  return { v:r1(x) + " " + ins.uso, s:"≈ " + enPaq + " · " + ins.pdesc };
+  const sub = ins.refresco ? Math.round(x / 1000) + " L de refresco"
+    : ins.uso === "g" ? r1(x / 1000) + " kg" : Math.round(x) + " " + ins.uso;
+  return { v:enPaq, s:"≈ " + sub + " · " + ins.pdesc };
 }
 /* Lo que se escribió en el formulario, pasado a unidad de uso. */
 function aUso(ins, v){
@@ -2263,7 +2295,7 @@ function aUso(ins, v){
   }
   const k = n("k");
   if (k == null) return null;
-  return ins.cuenta === "paq" ? k * ins.paq : k * 1000;
+  return ins.cuenta === "paq" ? k * ins.paq : ins.cuenta === "u" ? k : k * 1000;
 }
 
 /* ---------- datos ---------- */
@@ -2453,6 +2485,7 @@ function panelStock(feria, ordenes, dia, nombre){
         "Se acaba ≈ " + horaEn(r.minutos) + " · en " + duracion(r.minutos);
     else if (r.vendido) pron = "Vendido: " + fmtStock(r.ins, r.vendido).v;
     else pron = "Sin ventas todavía";
+    if (r.ins.salsa && r.est !== "sin") pron += " · estimado: cuenta las bolsas para afinar";
     return '<div class="stk-card" data-ins="' + r.ins.id + '" data-est="' + r.est + '" style="--c:' + e.c + '">' +
       '<div class="sn"><b>' + esc(r.ins.n) + '</b><span class="stk-pill">' + e.t + "</span></div>" +
       '<div class="sv num">' + q.v + "</div><div class=\"ss\">" + esc(q.s) + "</div>" +
@@ -2482,8 +2515,10 @@ function panelStock(feria, ordenes, dia, nombre){
     [["Burger Potente","burger"],["Hotdog Callejero","hotdog"],["Choripán Criollo","choripan"],["Salchipapa Potente","salchipapa"],
      ["Choripapa Potente","choripapa"],["Salchipapa Mixta","salchipapa_mixta"],["Pancho","pancho"],["Papas Crujientes (sola)","papas"]]
       .map(([n, k]) => "<tr><td>" + n + '</td><td style="text-align:left;white-space:normal">' +
-        REC_STOCK[k].map(([i, q]) => q + " " + (insumo(i).uso) + " " + insumo(i).n.toLowerCase()).join(" · ") + "</td></tr>").join("") +
+        REC_STOCK[k].map(([i, q]) => insumo(i).n + " " + q + " " + insumo(i).uso).join(" · ") + "</td></tr>").join("") +
     '<tr><td>Combo Potente</td><td style="text-align:left;white-space:normal">el sándwich elegido + ' + PAPAS_COMBO + " g papas + refresco 12 oz</td></tr>" +
+    '<tr><td>Salsas (estimado)</td><td style="text-align:left;white-space:normal">' + SALSA_G + " g de cada salsa que marca caja. Si no marca ninguna: " +
+      SALSA_DEF.map(([i, q]) => insumo(i).n.toLowerCase() + " " + q + " g").join(", ") + ". Sin salsa: nada. Se sirve a ojo, así que contar las bolsas lo corrige.</td></tr>" +
     '<tr><td>Refresco 12 / 9 oz</td><td style="text-align:left;white-space:normal">355 / 266 ml de concentrado preparado + 296 / 222 ml agua + 1 vaso</td></tr>' +
     "</tbody></table></details>";
 
@@ -2515,6 +2550,7 @@ function formStock(c){
       const ins2 = ins.cuenta === "pu" ? campo("p", "0", ins.pnp) + campo("u", "0", "sueltos (" + ins.uso + ")")
         : ins.cuenta === "kg" ? campo("k", "0", "kg")
         : ins.cuenta === "L" ? campo("k", "0", "litros")
+        : ins.cuenta === "u" ? campo("k", "0", ins.uso)
         : campo("k", "0", ins.pnp + " (0.5 = media)");
       return '<div class="inv-row' + (n === 0 ? " pri" : "") + '"><div class="inv-n"><b>' + esc(ins.n) + "</b><span>" + esc(ins.pdesc) + " · " + esc(hay) + "</span></div>" +
         '<div class="stk-ins">' + ins2 + "</div></div>";
