@@ -30,6 +30,7 @@ const SUITES = [
   ['prueba_feria.mjs',      'Cocina: un medio de pago raro no tumba la pantalla'],
   ['prueba_entregados.mjs', 'Cocina: lo que ya se despachó hoy'],
   ['prueba_inventario.mjs', 'Inventario de cierre, por día y por feria'],
+  ['prueba_stock.mjs',      'Stock en vivo: descuento por venta, reponer, contar, avisar'],
   ['prueba_turnos.mjs',     'Equipo: armar los turnos sin perder el desplazamiento']
 ];
 

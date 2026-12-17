@@ -85,6 +85,16 @@
         nota:"faltó pan", perfil_id:"u-feri", por_nombre:"Fabricio Salvago", actualizado_en:ahora(60*24*8) }
     ],
 
+    /* Stock en vivo de fa: se cargó al abrir (hace 3 h) y llegó pan después.
+       Con los combos de o1 (2 burgers) y el resto, el pan queda en rojo. */
+    stock: [
+      { id:"s1", feria_id:"fa", fecha:HOY, tipo:"conteo", insumo:"pan",       cantidad:4,    creado_en:ahora(180), por_nombre:"Fabricio Salvago" },
+      { id:"s2", feria_id:"fa", fecha:HOY, tipo:"conteo", insumo:"salchicha", cantidad:40,   creado_en:ahora(180), por_nombre:"Fabricio Salvago" },
+      { id:"s3", feria_id:"fa", fecha:HOY, tipo:"conteo", insumo:"papas",     cantidad:10000,creado_en:ahora(180), por_nombre:"Fabricio Salvago" },
+      { id:"s4", feria_id:"fa", fecha:HOY, tipo:"repo",   insumo:"pan",       cantidad:1,    creado_en:ahora(60),  por_nombre:"Jonathan Ortiz" },
+      { id:"s5", feria_id:"fa", fecha:HOY, tipo:"aviso",  insumo:"chorizo",   cantidad:null, nota:"queda 1 paquete", creado_en:ahora(10), por_nombre:"Fabricio Salvago", atendido_en:null }
+    ],
+
     HOY, dias, llamadas: []
   };
   const _D = window.__D;
@@ -112,6 +122,7 @@
       case "ordenes":     return _D.ordenes;
       case "orden_items": return _D.items;
       case "inventarios": return _D.inventarios;
+      case "stock_movimientos": return _D.stock;
       case "cola_feria":        return vivas().map(filaCola);
       case "cola_feria_items":  return _D.items.filter(i => vivas().some(o => o.id === i.orden_id)).map(itemCola);
       /* cola_caja SÍ trae los anulados: caja tiene que poder verlos para
@@ -246,6 +257,15 @@
       if (a.p_estado === "prep")      o.iniciada_en  = t;
       if (a.p_estado === "listo")     o.lista_en     = t;
       if (a.p_estado === "entregado"){ o.entregada_en = t; o.cocinero_id = _D.perfil.id; }
+    },
+    registrar_stock: a => {
+      (a.p_movs || []).forEach(m => _D.stock.push({ id:uid(), feria_id:a.p_feria, fecha:HOY, tipo:m.tipo, insumo:m.insumo,
+        cantidad:m.tipo === "aviso" ? null : m.cantidad, nota:m.nota || null, creado_en:new Date().toISOString(),
+        por_nombre:_D.perfil.nombre, atendido_en:null }));
+    },
+    atender_aviso_stock: a => {
+      const m = _D.stock.find(x => x.id === a.p_id);
+      if (m && !m.atendido_en){ m.atendido_en = new Date().toISOString(); m.atendido_por = _D.perfil.nombre; }
     },
     guardar_inventario: a => {
       const fecha = a.p_fecha || HOY;
