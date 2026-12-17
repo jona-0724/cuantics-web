@@ -74,7 +74,31 @@ await p.locator('.role[data-rol="caja"]').click(); await p.waitForTimeout(1000);
 dice('aparece el aviso de stock en caja', /Salchicha/.test((await p.textContent('.stk-alerta')) || ''));
 await p.close();
 
-/* ============ 7 · ADMINISTRADOR ============ */
+/* ============ 7 · ARRASTRE ============ */
+titulo('un día arranca con lo que quedó el anterior');
+p = await abrir(b, problemas, 'feriante');
+await p.evaluate(() => {
+  const D = window.__D, ayer = D.dias(-1), t = h => new Date(Date.now() - h * 3600000).toISOString();
+  D.stock.push({ id:"y1", feria_id:"fa", fecha:ayer, tipo:"conteo", insumo:"hamburguesa", cantidad:28, creado_en:t(30), por_nombre:"X" });
+  D.ordenes.push({ id:"oy", feria_id:"fa", bloque_id:"b1", numero:90, creado_en:t(26), dia:ayer, medio_pago:"efectivo", estado:"entregado", nota:"", cliente:"Ayer", total:36 });
+  D.items.push({ id:"iy", orden_id:"oy", sku:"burger", nombre:"Burger Potente", categoria:"Sándwiches", cantidad:2, precio:18, subtotal:36, opciones:{}, salsas:[], nota:"" });
+});
+await entrar(p, 'FERIA MARCIANA', 'stock');
+// ayer: 28 − 2 burgers × 2 = 24; hoy: − 2 combos burger × 2 = 20
+dice('la carne arranca con el cierre de ayer menos lo de hoy (20)', await valor(p, 'hamburguesa') === '20 u');
+dice('avisa de dónde viene', /Arrancó con lo que quedó/.test(await p.textContent('.wrap.stk')));
+dice('los descartables están en el stock', (await tarjeta(p, 'servilletas').count()) === 1);
+await p.close();
+
+/* ============ 8 · YA NO HAY INVENTARIO APARTE ============ */
+titulo('la pantalla de inventario de cierre ya no se ofrece');
+p = await abrir(b, problemas, 'feriante');
+await p.locator('.feriacard', { hasText:'FERIA MARCIANA' }).click(); await p.waitForTimeout(500);
+dice('no hay tarjeta de Inventario', (await p.locator('.role[data-rol="inventario"]').count()) === 0);
+dice('sí hay tarjeta de Stock en vivo', (await p.locator('.role[data-rol="stock"]').count()) === 1);
+await p.close();
+
+/* ============ 9 · ADMINISTRADOR ============ */
 titulo('el administrador lo ve en Ventas');
 p = await abrir(b, problemas, 'admin', 1200);
 await entrar(p, 'FERIA MARCIANA', 'admin');

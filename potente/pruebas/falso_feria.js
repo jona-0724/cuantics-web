@@ -148,6 +148,7 @@
         if (t.op === "eq")  f = f.filter(r => String(r[t.c]) === String(t.v));
         if (t.op === "neq") f = f.filter(r => String(r[t.c]) !== String(t.v));
         if (t.op === "in")  f = f.filter(r => t.v.map(String).indexOf(String(r[t.c])) >= 0);
+        if (t.op === "lt")  f = f.filter(r => String(r[t.c]) < String(t.v));
       });
       if (orden){
         const asc = orden.asc !== false;
@@ -180,6 +181,7 @@
       select(){ return api; },
       eq(c, v){ filtros.push({ op:"eq", c, v }); return api; },
       neq(c, v){ filtros.push({ op:"neq", c, v }); return api; },
+      lt(c, v){ filtros.push({ op:"lt", c, v }); return api; },
       in(c, v){ filtros.push({ op:"in", c, v:v || [] }); return api; },
       order(c, o){ orden = { c, asc:!o || o.ascending !== false }; return api; },
       limit(n){ limite = n; return api; },

@@ -871,13 +871,12 @@ function feriasOperables(){
    cocina, pero sí se puede llenar o corregir el inventario de cierre: a veces
    se olvida, y el último día no hay un "mañana" con turno para acordarse. */
 function feriasInventario(){
-  if (esAdmin()) return [];
-  const ops = feriasOperables();
-  return S.ferias.filter(f => S.invFerias.indexOf(f.id) >= 0 && !ops.some(o => o.id === f.id))
-    .sort((a, b) => (b.inicio || "").localeCompare(a.inicio || ""));
+  // El inventario de cierre quedó reemplazado por el stock en vivo (contar al
+  // cerrar = el cierre). Ya no se ofrecen ferias pasadas para llenarlo.
+  return [];
 }
 const feriasEntrables = () => feriasOperables().concat(feriasInventario());
-function puedoInventario(){ return puedoOperar() || S.invFerias.indexOf(S.feriaOp) >= 0; }
+function puedoInventario(){ return puedoOperar(); }
 
 function ajustarFeriaOp(){
   const ops = feriasOperables();
@@ -951,10 +950,10 @@ async function boot(){
     }
     if (sitio.role === "admin" && esAdmin()) S.role = "admin";
     else if ((sitio.role === "caja" || sitio.role === "cocina" || sitio.role === "stock") && puedoOperar()) S.role = sitio.role;
-    else if (sitio.role === "inventario" && puedoInventario()) S.role = sitio.role;
+    else if (sitio.role === "inventario" && puedoOperar()) S.role = "stock";
     if (sitio.feriaSel && S.ferias.some(f => f.id === sitio.feriaSel)) S.feriaSel = sitio.feriaSel;
     if (sitio.adminVista) S.adminVista = sitio.adminVista;
-    if (sitio.adminSub)   S.adminSub   = sitio.adminSub;
+    if (sitio.adminSub)   S.adminSub   = sitio.adminSub === "inventario" ? "stock" : sitio.adminSub;
     if (sitio.diaSel)     S.diaSel     = sitio.diaSel;
     if (S.role === "cocina") S.ordenes.forEach(o => S.vistos[o.id] = 1);
     if (S.role === "inventario") cargarInventario();
@@ -1338,15 +1337,12 @@ function vistaGate(){
       card("caja", "Caja", "Arma el pedido, cobra y lo manda a cocina.", "Celular") +
       card("cocina", "Cocina", "La cola de preparación, en orden de llegada.", "Tablet") +
       card("stock", "Stock en vivo", "Cuánto queda de cada insumo, descontado con cada venta. Avisa si algo se acaba.", "En vivo") +
-      card("inventario", "Inventario", "Lo que queda al cerrar el día, para saber qué reponer mañana.", "Al cierre") +
       (esAdmin() ? card("admin", "Ventas", "Resumen del día, de la feria y de cada producto.", "Solo administrador") : "") +
     "</div>"
     : (esAdmin() ? '<div class="roles">' +
         card("admin", "Ventas", "Resumen del día, de la feria y de cada producto.", "Solo administrador") +
       "</div>"
-      : puedoInventario() ? '<div class="roles">' +
-        card("inventario", "Inventario", "Lo que quedó al cerrar cada día de esta feria.", "Llenar o corregir") +
-      "</div>" : "")) +
+      : "")) +
     '<div class="foot">' +
       (otras ? '<button class="btn ghost sm" data-feria="" style="margin-bottom:14px">← Elegir otra feria</button><br>' : "") +
       '<a href="../" style="color:var(--ink-3)">← Volver a Equipo</a></div></div>';
@@ -2191,7 +2187,11 @@ const INSUMOS = [
   { id:"ketchup",     n:"Kétchup",                uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
   { id:"mostaza",     n:"Mostaza",                uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
   { id:"aji",         n:"Ají",                    uso:"g",      paq:400,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de ~400 g",    cuenta:"paq", salsa:true },
-  { id:"aceite",      n:"Aceite",                 uso:"ml",     paq:18000, pn:"bidón",  pnp:"bidones",  pdesc:"bidón de 18 L",      cuenta:"L", manual:true }
+  { id:"aceite",      n:"Aceite",                 uso:"ml",     paq:18000, pn:"bidón",  pnp:"bidones",  pdesc:"bidón de 18 L",      cuenta:"L", manual:true },
+  // Descartables: no salen de las recetas, se cuentan a mano (eran del inventario de cierre).
+  { id:"cajas",       n:"Cajas de comida",        uso:"paquetes", paq:1,   pn:"paquete",pnp:"paquetes", pdesc:"se cuentan a mano",  cuenta:"u", manual:true },
+  { id:"servilletas", n:"Servilletas",            uso:"paquetes", paq:1,   pn:"paquete",pnp:"paquetes", pdesc:"se cuentan a mano",  cuenta:"u", manual:true },
+  { id:"tenedores",   n:"Tenedores",              uso:"paquetes", paq:1,   pn:"paquete",pnp:"paquetes", pdesc:"se cuentan a mano",  cuenta:"u", manual:true }
 ];
 const insumo = id => INSUMOS.find(x => x.id === id);
 
@@ -2280,7 +2280,7 @@ function fmtStock(ins, x){
   if (ins.cuenta === "pu") return { v:Math.round(x) + " " + ins.uso, s:"≈ " + enPaq + " · " + ins.pdesc };
   if (ins.cuenta === "kg") return { v:r1(x / 1000) + " kg", s:"≈ " + enPaq + " · " + ins.pdesc };
   if (ins.cuenta === "L")  return { v:r1(x / 1000) + " L", s:"≈ " + enPaq + " · " + ins.pdesc };
-  if (ins.cuenta === "u")  return { v:r1(x) + " " + ins.uso, s:"≈ " + enPaq + " · " + ins.pdesc };
+  if (ins.cuenta === "u")  return { v:r1(x) + " " + ins.uso, s:ins.paq === 1 ? ins.pdesc : "≈ " + enPaq + " · " + ins.pdesc };
   const sub = ins.refresco ? Math.round(x / 1000) + " L de refresco"
     : ins.uso === "g" ? r1(x / 1000) + " kg" : Math.round(x) + " " + ins.uso;
   return { v:enPaq, s:"≈ " + sub + " · " + ins.pdesc };
@@ -2320,12 +2320,26 @@ async function cargarStock(feria, forzar){
   }
   st.soporta = true;
   st.movs = data || [];
+  // Las órdenes de días anteriores no cambian: se traen una vez por día, sin montos.
+  const hoy = diaDe(new Date());
+  if (st.pasadasDe !== hoy && st.movs.some(m => m.fecha < hoy)){
+    const r = await sb.from("cola_feria").select("*").eq("feria_id", feria).lt("dia", hoy).order("numero");
+    if (r.error || S.stock !== st) return;
+    const ords = r.data || [], porOrden = {};
+    for (let i = 0; i < ords.length; i += 200){
+      const ri = await sb.from("cola_feria_items").select("*").in("orden_id", ords.slice(i, i + 200).map(o => o.id));
+      (ri.data || []).forEach(x => (porOrden[x.orden_id] || (porOrden[x.orden_id] = [])).push(mapItem(x)));
+    }
+    if (S.stock !== st) return;
+    st.pasadas = ords.map(o => mapOrden(o, porOrden[o.id] || []));
+    st.pasadasDe = hoy;
+  }
 }
 
 /* El corazón: para cada insumo, el último conteo del día + lo repuesto desde
    entonces − lo que se vendió desde entonces. El ritmo de la última hora y
    media dice a qué hora se acabaría y cuánto llevar mañana. */
-function stockCalc(movs, ordenes, dia){
+function stockCalc(movs, ordenes, dia, arrastre){
   const hoy = diaDe(new Date()), esHoy = dia === hoy;
   const ahora = Date.now();
   const vivas = ordenes.filter(o => o.dia === dia && o.estado !== "anulado")
@@ -2337,7 +2351,9 @@ function stockCalc(movs, ordenes, dia){
   const delDia = movs.filter(m => m.fecha === dia).sort((a, b) => a.creado_en < b.creado_en ? -1 : 1);
 
   const filas = INSUMOS.map(ins => {
-    let base = null, baseT = null, repo = 0;
+    // Si ese día todavía no se contó, arranca con lo que quedó el día anterior.
+    let base = arrastre && arrastre[ins.id] != null ? arrastre[ins.id] : null, baseT = null, repo = 0;
+    const heredado = base != null;
     delDia.forEach(m => {
       if (m.insumo !== ins.id) return;
       if (m.tipo === "conteo"){ base = +m.cantidad; baseT = new Date(m.creado_en).getTime(); repo = 0; }
@@ -2357,7 +2373,7 @@ function stockCalc(movs, ordenes, dia){
     const pct = cargado > 0 && actual != null ? actual / cargado : null;
 
     let est;
-    if (ins.manual) est = base == null ? "sin" : "manual";
+    if (ins.manual) est = base == null ? "sin" : (base + repo <= 0 ? "agotado" : "manual");
     else if (base == null) est = "sin";
     else if (actual <= 0) est = "agotado";
     else if (minutos != null){
@@ -2376,10 +2392,32 @@ function stockCalc(movs, ordenes, dia){
     const quedaCierre = actual == null ? 0 : Math.max(0, actual - (tasa ? tasa * minCierre : 0));
     const falta = Math.max(0, vendidoDia * (1 + STK_COLCHON) - quedaCierre);
     const llevar = ins.manual ? null : Math.ceil(falta / ins.paq - 0.001);
-    return { ins, base, repo, actual, cargado, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar };
+    const propio = delDia.some(m => m.insumo === ins.id && m.tipo === "conteo");
+    return { ins, base, repo, actual, cargado, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar, heredado:heredado && !propio };
   });
   const avisos = delDia.filter(m => m.tipo === "aviso");
   return { filas, avisos, esHoy, conteos:delDia.filter(m => m.tipo !== "aviso").length, minCierre };
+}
+
+/* El stock de un día arranca con el cierre del anterior, y ese con el del
+   anterior: se recorren en orden todos los días de la feria que tuvieron
+   conteos. Así nadie tiene que volver a cargar todo cada mañana. */
+function stockCalcCadena(movs, ordenes, dia){
+  const ids = new Set(ordenes.map(o => o.id));
+  const todas = ordenes.concat(((S.stock && S.stock.pasadas) || []).filter(o => !ids.has(o.id)));
+  const conMovs = movs.filter(m => m.tipo !== "aviso" && m.fecha < dia).map(m => m.fecha).sort();
+  // Desde el primer día con stock cargado, cada día cuenta (aunque ese día no se haya contado nada: sus ventas igual descuentan).
+  const previos = conMovs.length ? Array.from(new Set(conMovs.concat(todas.map(o => o.dia))))
+    .filter(d => d >= conMovs[0] && d < dia).sort() : [];
+  let arr = null, arrDia = null;
+  previos.forEach(d => {
+    const c = stockCalc(movs, todas, d, arr);
+    arr = {}; c.filas.forEach(r => { if (r.actual != null) arr[r.ins.id] = r.actual; });
+    arrDia = d;
+  });
+  const c = stockCalc(movs, todas, dia, arr);
+  c.arrDia = arrDia;
+  return c;
 }
 
 const STK_EST = {
@@ -2402,7 +2440,7 @@ function duracion(min){
 function bannerStock(){
   const s = S.stock, f = feriaEnCurso();
   if (!s || !f || s.feria !== f.id || !s.soporta || !s.cargado) return "";
-  const c = stockCalc(s.movs, S.ordenes, diaDe(new Date()));
+  const c = stockCalcCadena(s.movs, S.ordenes, diaDe(new Date()));
   const malos = c.filas.filter(r => r.est === "rojo" || r.est === "agotado");
   const pend = c.avisos.filter(a => !a.atendido_en).length;
   if (!malos.length && !pend) return "";
@@ -2435,7 +2473,7 @@ function panelStock(feria, ordenes, dia, nombre){
   if (!s.soporta) return '<div class="panel"><h3>Stock en vivo</h3><div class="ph" style="margin:0">' +
     "Todavía no está activado en la base de datos. Hay que ejecutar en Supabase la migración <b>stock_en_vivo</b>" +
     (esAdmin() ? "" : ": avísale al administrador") + ".</div></div>";
-  const c = stockCalc(s.movs, ordenes, dia);
+  const c = stockCalcCadena(s.movs, ordenes, dia);
   const hoy = diaDe(new Date()), puede = c.esHoy;
 
   const cuenta = { agotado:0, rojo:0, ambar:0, verde:0 };
@@ -2449,7 +2487,7 @@ function panelStock(feria, ordenes, dia, nombre){
       (puede ? '<span class="stk-vivo">● En vivo · se descuenta con cada venta</span>' : "") +
     "</div>" +
     (puede ? '<div class="stk-top">' +
-      '<button class="btn primary" data-stkform="conteo">' + (c.conteos ? "Contar / corregir" : "Cargar stock del día") + "</button>" +
+      '<button class="btn primary" data-stkform="conteo">' + (c.conteos || c.arrDia ? "Contar / corregir" : "Cargar stock del día") + "</button>" +
       '<button class="btn" data-stkform="repo">Llegó reposición</button>' +
       '<button class="btn ghost" data-stkform="aviso">Avisar que algo falta</button></div>' : "");
 
@@ -2465,7 +2503,10 @@ function panelStock(feria, ordenes, dia, nombre){
         (puede ? '<button class="btn sm" data-stkok="' + a.id + '">Atendido</button>' : "") + "</div>";
     }).join("") + "</div>" : "";
 
-  const vacio = !c.conteos
+  const vacio = c.arrDia && !c.conteos
+    ? '<div class="panel stk-info"><b>Arrancó con lo que quedó el ' + diaLargo(c.arrDia) + ".</b> " +
+      (puede ? "Si trajiste mercadería, usa <b>Llegó reposición</b>. Si algo no cuadra con lo que ves, <b>Contar / corregir</b>." : "") + "</div>"
+    : !c.conteos
     ? '<div class="panel stk-info"><b>' + (puede ? "Todavía no se cargó el stock de hoy." : "Ese día no se cargó stock.") + "</b> " +
       (puede ? "Toca <b>Cargar stock del día</b> y pon lo que se trajo a la feria. Desde ahí, cada venta lo va descontando sola." : "") +
       " Abajo igual ves lo que se consumió según las ventas.</div>"
@@ -2478,7 +2519,7 @@ function panelStock(feria, ordenes, dia, nombre){
     const ancho = r.pct == null ? (r.actual != null && r.actual > 0 ? 100 : 0) : Math.round(Math.min(1, r.pct) * 100);
     let pron = "";
     if (r.est === "sin") pron = r.vendido ? "Vendido hoy: " + fmtStock(r.ins, r.vendido).v : "Sin conteo todavía";
-    else if (r.ins.manual) pron = "No sale de las recetas: se actualiza contando";
+    else if (r.ins.manual) pron = r.est === "agotado" ? "Se acabó. Repón o cuenta si queda algo." : "No sale de las recetas: se actualiza contando";
     else if (r.est === "agotado") pron = "Se acabó. Repón o cuenta si queda algo.";
     else if (r.minutos != null && c.esHoy)
       pron = r.minutos >= c.minCierre ? "Alcanza para hoy (al ritmo actual)" :
@@ -2486,6 +2527,7 @@ function panelStock(feria, ordenes, dia, nombre){
     else if (r.vendido) pron = "Vendido: " + fmtStock(r.ins, r.vendido).v;
     else pron = "Sin ventas todavía";
     if (r.ins.salsa && r.est !== "sin") pron += " · estimado: cuenta las bolsas para afinar";
+    if (r.heredado && c.arrDia) pron += " · viene del " + diaLargo(c.arrDia);
     return '<div class="stk-card" data-ins="' + r.ins.id + '" data-est="' + r.est + '" style="--c:' + e.c + '">' +
       '<div class="sn"><b>' + esc(r.ins.n) + '</b><span class="stk-pill">' + e.t + "</span></div>" +
       '<div class="sv num">' + q.v + "</div><div class=\"ss\">" + esc(q.s) + "</div>" +
@@ -2926,7 +2968,6 @@ function cabeceraFeria(){
       '<button class="tab" role="tab" data-sub="cocina" aria-selected="' + (S.adminSub === "cocina") + '">Cocina</button>' +
       '<button class="tab" role="tab" data-sub="ordenes" aria-selected="' + (S.adminSub === "ordenes") + '">Órdenes</button>' +
       '<button class="tab" role="tab" data-sub="stock" aria-selected="' + (S.adminSub === "stock") + '">Stock en vivo</button>' +
-      '<button class="tab" role="tab" data-sub="inventario" aria-selected="' + (S.adminSub === "inventario") + '">Inventario</button>' +
     "</div>";
 }
 

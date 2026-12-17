@@ -29,8 +29,7 @@ const SUITES = [
   ['prueba_cambiar.mjs',    'Línea del pedido: − / +, Salsas, Cambiar y Quitar'],
   ['prueba_feria.mjs',      'Cocina: un medio de pago raro no tumba la pantalla'],
   ['prueba_entregados.mjs', 'Cocina: lo que ya se despachó hoy'],
-  ['prueba_inventario.mjs', 'Inventario de cierre, por día y por feria'],
-  ['prueba_stock.mjs',      'Stock en vivo: descuento por venta, reponer, contar, avisar'],
+  ['prueba_stock.mjs',      'Stock en vivo: descuento por venta, reponer, contar, avisar, arrastre de un día al otro'],
   ['prueba_turnos.mjs',     'Equipo: armar los turnos sin perder el desplazamiento']
 ];
 

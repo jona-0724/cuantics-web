@@ -32,8 +32,7 @@ chromium`, o apunta `node_modules` a una instalación que ya tengas.
 | `prueba_cambiar.mjs` | Los botones de cada línea del carrito: − / +, Salsas, **Cambiar** y **Quitar**, en productos **con opciones**. Existe por un error real: la clave de la línea lleva comillas y `\|`, y al ir sin escapar en los `data-…` esos botones no hacían nada en los combos. |
 | `prueba_feria.mjs` | Regresión de la caída en plena feria: un medio de pago desconocido o nulo no puede tumbar la cola de cocina. |
 | `prueba_entregados.mjs` | Lo que cocina ya despachó: ticket, cliente, qué llevaba, horas, minutos, sin montos, y poder devolver a "listos" lo entregado por error. |
-| `prueba_inventario.mjs` | El inventario de cierre: llenar, guardar, que el borrador sobreviva a una recarga, completar una feria pasada día por día, y que el administrador lo vea en Ventas. |
-| `prueba_stock.mjs` | El stock en vivo: que cada venta descuente sus insumos según la receta (los combos abiertos), reponer en paquetes, contar en kilos, avisar y atender, el aviso rojo en caja, y la pestaña del administrador. |
+| `prueba_stock.mjs` | El stock en vivo: que cada venta descuente sus insumos según la receta (los combos abiertos), reponer en paquetes, contar en kilos, avisar y atender, el aviso rojo en caja, que un día arranque con lo que quedó el anterior, y la pestaña del administrador. Reemplazó al inventario de cierre (`prueba_inventario.mjs`, retirada). |
 | `prueba_turnos.mjs` | **Plataforma del equipo.** Armar los turnos de una feria de tres días: que la tabla no quepa en pantalla, y que al asignar a alguien la barra horizontal NO vuelva a la izquierda. Nació de eso exactamente. También: reemplazar a una persona sin duplicar, vaciar una casilla, y "Mostrar a todo el equipo". |
 
 ## Los dobles de Supabase
