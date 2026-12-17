@@ -2509,7 +2509,8 @@ function panelStock(feria, ordenes, dia, nombre){
       '<td class="num' + (r.llevar ? " llevar" : "") + '">' + (r.llevar ? r.llevar + " " + (r.llevar === 1 ? r.ins.pn : r.ins.pnp) : "Nada") + "</td></tr>").join("") +
     "</tbody></table></div></div>" : "";
 
-  const recetas = '<details class="panel stk-rec"><summary>¿Cómo se descuenta cada venta?</summary>' +
+  // Se recuerda si está abierto: la pantalla se redibuja sola cada pocos segundos.
+  const recetas = '<details class="panel stk-rec"' + (S.stkRec ? ' open=""' : "") + '><summary>¿Cómo se descuenta cada venta?</summary>' +
     '<div class="ph" style="margin-top:8px">Receta por unidad vendida, de la hoja de insumos de la feria. Los combos se abren en sus piezas; el refresco descuenta concentrado, agua y vaso según el sabor.</div>' +
     '<table class="inv-t"><tbody>' +
     [["Burger Potente","burger"],["Hotdog Callejero","hotdog"],["Choripán Criollo","choripan"],["Salchipapa Potente","salchipapa"],
@@ -3937,6 +3938,11 @@ document.addEventListener("input", ev => {
   if (S.stkForm && ev.target.id === "stkNota"){ S.stkForm.nota = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.inv && ev.target.id === "invNota"){ S.inv.nota = ev.target.value; invTocar(); invPintarEstado(); }
 });
+
+/* El desglose de recetas del stock: "toggle" no sube por el documento, por eso se escucha en captura. */
+document.addEventListener("toggle", ev => {
+  if (ev.target.classList && ev.target.classList.contains("stk-rec")) S.stkRec = ev.target.open;
+}, true);
 
 /* tooltip de gráficos */
 let tipEl = null;
