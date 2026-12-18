@@ -82,6 +82,7 @@ dice('el refresco se graba con la categoría de la base ("Bebidas"), no con el a
   r9.categoria === 'Bebidas');
 dice('los precios viajan correctos',
   cs.precio === 23 && its.find(i => i.sku === 'combo_pancho').precio === 5 && r9.precio === 3.5);
-dice('sin cliente, viaja vacío y no rompe', env.args.p_cliente === '');
+// El nombre del cliente es obligatorio en caja: agregar() escribe "Cliente prueba".
+dice('el nombre del cliente viaja con el pedido', env.args.p_cliente === 'Cliente prueba');
 
 await cerrar(b, 'prueba_carta');
