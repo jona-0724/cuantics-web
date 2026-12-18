@@ -552,6 +552,26 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-fbar{display:flex;gap:10px;margin-top:14px}
 .stk-fbar .btn{flex:1}.stk-fbar .btn.primary{flex:2}
 .stk-t td.llevar{color:var(--brasa);font-weight:700}
+.stk-card .st{font-size:12px;color:var(--ink-3);margin:-2px 0 6px}
+.stk-card .st .dif{color:var(--warn)}.stk-card .st .mal{color:var(--bad);font-weight:700}
+.stk-difbox:empty{display:none}
+.stk-difbox{padding:0 0 12px}
+.stk-difbox input{width:100%;margin-top:8px}
+.stk-difl{font-size:13.5px;font-weight:600;margin-bottom:8px}
+.stk-difl.ok{color:var(--ok)}.stk-difl.mal{color:var(--bad)}
+.stk-difs.hay{border-color:#7a2a1c}
+.stk-difs h3 .mal,.stk-difs .mal{color:var(--bad)}
+.stk-difs .ok{color:var(--ok)}
+.stk-dif-f{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.stk-dif-f .q{flex:1;min-width:0}
+.stk-dif-f .q b{display:block;font-size:15px}
+.stk-dif-f small{display:block;color:var(--ink-3);font-size:12.5px}
+.stk-dif-f .nt{display:block;color:var(--ink-2);font-size:13.5px;margin-top:2px}
+.stk-dif-f .d{flex:none;font-family:var(--f-display);font-size:20px;min-width:70px;text-align:right}
+.stk-dif-f .d.neg{color:var(--bad)}.stk-dif-f .d.pos{color:var(--warn)}
+.stk-dif-f .e{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:12.5px;font-weight:600}
+.stk-dif-f .e .b{display:flex;gap:6px}
+@media (max-width:560px){.stk-dif-f{flex-wrap:wrap}.stk-dif-f .e{width:100%;flex-direction:row;justify-content:space-between;align-items:center}}
 .stk-rec summary{cursor:pointer;font-weight:600}
 .stk-alerta{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;padding:10px 14px;border-radius:11px;border:1px solid #7a2a1c;background:#3a1309;color:var(--ink);text-align:left;font-size:14px;line-height:1.35}
 .stk-alerta .ico-a{flex:none;width:22px;height:22px;border-radius:50%;background:var(--bad);color:#fff;display:grid;place-items:center;font-weight:800}
@@ -2290,6 +2310,13 @@ function fmtStock(ins, x){
     : ins.uso === "g" ? r1(x / 1000) + " kg" : Math.round(x) + " " + ins.uso;
   return { v:enPaq, s:"≈ " + sub + " · " + ins.pdesc };
 }
+/* Una diferencia con signo, en la unidad en que se cuenta: "−2 u", "+0.3 kg". */
+function fmtDif(ins, d){
+  if (Math.abs(d) < 1e-6) return "0";
+  const v = fmtStock(ins, Math.abs(d));
+  const txt = ins.cuenta === "paq" ? r1(Math.abs(d) / ins.paq) + " " + (r1(Math.abs(d) / ins.paq) === 1 ? ins.pn : ins.pnp) : v.v;
+  return (d < 0 ? "−" : "+") + txt;
+}
 /* Lo que se escribió en el formulario, pasado a unidad de uso. */
 function aUso(ins, v){
   if (!v) return null;
@@ -2341,45 +2368,104 @@ async function cargarStock(feria, forzar){
   }
 }
 
-/* El corazón: para cada insumo, el último conteo del día + lo repuesto desde
-   entonces − lo que se vendió desde entonces. El ritmo de la última hora y
-   media dice a qué hora se acabaría y cuánto llevar mañana. */
-function stockCalc(movs, ordenes, dia, arrastre){
+/* Tolerancia de un conteo: cuánto puede diferir de lo que dice el sistema sin
+   pedir motivo. [fijo en unidad de uso, % de lo consumido desde el último
+   conteo]. Lo que se cuenta por unidad (panes, carnes, salchichas, vasos)
+   tiene que cuadrar exacto: cualquier diferencia pide motivo. Lo que va a peso
+   o a ojo (papas, salsas, concentrado) tiene margen, porque la receta es un
+   promedio y en el stand se sirve con cuchara. */
+const STK_TOL = {
+  pan:[0], hamburguesa:[0], salchicha:[0], chorizo:[0], cheddar:[0], vaso12:[0], vaso9:[0],
+  tomate:[1], lechuga:[12],
+  papas:[500, 0.10], papas_hilo:[100, 0.10], mantequilla:[100, 0.10],
+  maracuya:[3000, 0.10], chicha:[3000, 0.10], agua:[2000, 0.10],
+  mayonesa:[425, 0.25], ketchup:[425, 0.25], mostaza:[425, 0.25], aji:[200, 0.25]
+};
+function stkTol(ins, consumido){
+  const t = STK_TOL[ins.id] || [0];
+  return Math.max(t[0] || 0, (t[1] || 0) * Math.max(0, consumido || 0));
+}
+/* Motivos que se ofrecen cuando un conteo no cuadra con el sistema. */
+const STK_MOTIVOS = ["Se cayó / se malogró", "Comida del equipo", "Regalado sin registrar", "Error en el conteo anterior", "Porciones más grandes", "Otro"];
+
+/* El corazón: un solo recorrido, en orden, por todo lo que pasó en la feria
+   hasta el final del día que se mira.
+
+   · El INICIAL es con lo que arrancó la feria: el primer conteo de cada insumo
+     (la carga) o el que fijó el administrador. Es la barra llena.
+   · Las REPOSICIONES suman a lo que hay y también a la barra llena.
+   · Cada VENTA y cada CORTESÍA descuentan según la receta.
+   · Un CONTEO posterior no vuelve a llenar la barra: es una corrección. Se
+     guarda la diferencia contra lo que decía el sistema, y si pasa la
+     tolerancia tiene que llevar motivo para que el administrador la revise.
+
+   Así siempre cuadra: inicial + repuesto − ventas − cortesías ± diferencias
+   = lo que hay. El ritmo de la última hora y media dice a qué hora se
+   acabaría y cuánto llevar mañana. */
+function stockCalc(movs, ordenes, dia){
   const hoy = diaDe(new Date()), esHoy = dia === hoy;
-  const ahora = Date.now();
-  const vivas = ordenes.filter(o => o.dia === dia && o.estado !== "anulado")
-    .map(o => ({ t:new Date(o.ts).getTime(), c:consumoOrden(o) }));
-  const primera = vivas.length ? Math.min.apply(null, vivas.map(v => v.t)) : null;
+  const ahora = Date.now(), tms = x => new Date(x).getTime();
+  const ords = ordenes.filter(o => o.dia <= dia && o.estado !== "anulado")
+    .map(o => ({ t:tms(o.ts), dia:o.dia, cort:o.pago === "cortesia", c:consumoOrden(o) }));
+  const delDiaO = ords.filter(v => v.dia === dia);
+  const primera = delDiaO.length ? Math.min.apply(null, delDiaO.map(v => v.t)) : null;
   const ventana = esHoy && primera ? Math.min(90, (ahora - primera) / 60000) : 0;
   const hhNow = +horaDe(new Date()).slice(0, 2), mmNow = +horaDe(new Date()).slice(3, 5);
   const minCierre = esHoy ? Math.max(0, (STK_CIERRE * 60) - (hhNow * 60 + mmNow)) : 0;
   const delDia = movs.filter(m => m.fecha === dia).sort((a, b) => a.creado_en < b.creado_en ? -1 : 1);
 
+  // El inicial que fijó el administrador manda sobre la carga, aunque lo haya puesto después.
+  const iniFijo = {};
+  movs.forEach(m => { if (m.tipo === "inicial" && (!iniFijo[m.insumo] || m.creado_en > iniFijo[m.insumo].creado_en)) iniFijo[m.insumo] = m; });
+  const ev = movs.filter(m => (m.tipo === "conteo" || m.tipo === "repo") && m.fecha <= dia).map(m => ({ t:tms(m.creado_en), m }))
+    .concat(Object.keys(iniFijo).map(k => iniFijo[k]).filter(m => m.fecha <= dia).map(m => ({ t:tms(m.creado_en), m })))
+    .concat(ords.map(o => ({ t:o.t, o })))
+    .sort((a, b) => (a.t - b.t) || ((a.m ? 0 : 1) - (b.m ? 0 : 1)));
+
+  const E = {};
+  INSUMOS.forEach(i => { E[i.id] = { cur:null, ini:null, iniT:null, tope:0, repo:0, venta:0, cort:0, ajuste:0, ajustes:[], cons:0, vendido:0, reciente:0 }; });
+  const arrancar = (st, id, q, t) => {
+    const x = iniFijo[id] ? +iniFijo[id].cantidad : q;
+    st.cur = x; st.ini = x; st.iniT = t; st.tope = x; st.cons = 0;
+  };
+  ev.forEach(e => {
+    if (e.o){
+      Object.keys(e.o.c).forEach(id => {
+        const st = E[id], ins = insumo(id), q = e.o.c[id];
+        if (!st || ins.manual || !q) return;
+        if (e.o.dia === dia){ st.vendido += q; if (ventana && ahora - e.o.t <= ventana * 60000) st.reciente += q; }
+        if (st.cur == null) return;              // vendido antes de cargar: no hay de dónde descontar
+        st.cur -= q; st.cons += q;
+        if (e.o.cort) st.cort += q; else st.venta += q;
+      });
+      return;
+    }
+    const m = e.m, st = E[m.insumo], ins = insumo(m.insumo), q = +m.cantidad || 0;
+    if (!st) return;
+    if (m.tipo === "inicial"){ if (st.cur == null) arrancar(st, m.insumo, q, e.t); return; }
+    if (m.tipo === "repo"){
+      if (st.cur == null) arrancar(st, m.insumo, 0, e.t);
+      st.cur += q; st.repo += q; st.tope += q; return;
+    }
+    if (st.cur == null){ arrancar(st, m.insumo, q, e.t); return; }   // la carga
+    const esperado = Math.max(0, st.cur), dif = q - esperado, tol = stkTol(ins, st.cons);
+    st.ajuste += dif;
+    st.ajustes.push({ m, ins, t:e.t, esperado, contado:q, dif, tol,
+                      fuera:!ins.manual && Math.abs(dif) > tol + 1e-6 });
+    st.cur = q; st.cons = 0;
+  });
+
   const filas = INSUMOS.map(ins => {
-    // Si ese día todavía no se contó, arranca con lo que quedó el día anterior.
-    let base = arrastre && arrastre[ins.id] != null ? arrastre[ins.id] : null, baseT = null, repo = 0;
-    const heredado = base != null;
-    delDia.forEach(m => {
-      if (m.insumo !== ins.id) return;
-      if (m.tipo === "conteo"){ base = +m.cantidad; baseT = new Date(m.creado_en).getTime(); repo = 0; }
-      else if (m.tipo === "repo"){ if (base == null){ base = 0; baseT = null; } repo += +m.cantidad; }
-    });
-    let desde = 0, vendido = 0, reciente = 0;
-    vivas.forEach(v => {
-      const q = v.c[ins.id]; if (!q) return;
-      vendido += q;
-      if (baseT == null || v.t > baseT) desde += q;
-      if (ventana && ahora - v.t <= ventana * 60000) reciente += q;
-    });
-    const actual = base == null ? null : Math.max(0, base + repo - (ins.manual ? 0 : desde));
-    const cargado = base == null ? 0 : base + repo;
-    const tasa = !ins.manual && ventana >= 20 ? reciente / ventana : null;          // por minuto
+    const st = E[ins.id];
+    const actual = st.cur == null ? null : Math.max(0, st.cur);
+    const tasa = !ins.manual && ventana >= 20 ? st.reciente / ventana : null;      // por minuto
     const minutos = actual != null && tasa ? actual / tasa : null;
-    const pct = cargado > 0 && actual != null ? actual / cargado : null;
+    const pct = st.tope > 0 && actual != null ? actual / st.tope : null;
+    const vendido = st.vendido;
 
     let est;
-    if (ins.manual) est = base == null ? "sin" : (base + repo <= 0 ? "agotado" : "manual");
-    else if (base == null) est = "sin";
+    if (ins.manual) est = actual == null ? "sin" : (actual <= 0 ? "agotado" : "manual");
+    else if (actual == null) est = "sin";
     else if (actual <= 0) est = "agotado";
     else if (minutos != null){
       if (esHoy && minutos >= minCierre + 30 && (pct == null || pct >= 0.1)) est = "verde";
@@ -2397,32 +2483,31 @@ function stockCalc(movs, ordenes, dia, arrastre){
     const quedaCierre = actual == null ? 0 : Math.max(0, actual - (tasa ? tasa * minCierre : 0));
     const falta = Math.max(0, vendidoDia * (1 + STK_COLCHON) - quedaCierre);
     const llevar = ins.manual ? null : Math.ceil(falta / ins.paq - 0.001);
-    const propio = delDia.some(m => m.insumo === ins.id && m.tipo === "conteo");
-    return { ins, base, repo, actual, cargado, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar, heredado:heredado && !propio };
+    return { ins, actual, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar,
+             ini:st.ini, iniT:st.iniT, tope:st.tope, repo:st.repo, venta:st.venta, cort:st.cort,
+             ajuste:st.ajuste, ajustes:st.ajustes, consDesde:st.cons, iniFijo:!!iniFijo[ins.id],
+             movHoy:delDia.some(m => m.insumo === ins.id && m.tipo !== "aviso") };
   });
   const avisos = delDia.filter(m => m.tipo === "aviso");
-  return { filas, avisos, esHoy, conteos:delDia.filter(m => m.tipo !== "aviso").length, minCierre };
+  // Las diferencias del día que se mira (las de lo que se cuenta a mano no son pérdida: son uso).
+  const ajustes = [].concat.apply([], filas.map(r => r.ajustes))
+    .filter(a => !a.ins.manual && a.m.fecha === dia).sort((a, b) => b.t - a.t);
+  const arrancado = filas.some(r => r.ini != null);
+  const conteos = delDia.filter(m => m.tipo === "conteo" || m.tipo === "repo").length;
+  // Si hoy nadie contó todavía, se viene de lo que quedó el último día con movimiento.
+  const previos = ev.map(e => e.m ? e.m.fecha : e.o.dia).filter(d => d < dia).sort();
+  const diaPrevio = previos.length ? previos[previos.length - 1] : null;
+  const arrDia = arrancado && !conteos ? diaPrevio : null;
+  return { filas, avisos, ajustes, esHoy, conteos, arrancado, arrDia, diaPrevio, minCierre };
 }
 
-/* El stock de un día arranca con el cierre del anterior, y ese con el del
-   anterior: se recorren en orden todos los días de la feria que tuvieron
-   conteos. Así nadie tiene que volver a cargar todo cada mañana. */
+/* Se juntan las órdenes de hoy con las de días anteriores (que se traen una
+   vez): el stock de un día arranca con lo que quedó el anterior, sin que nadie
+   tenga que volver a cargar todo cada mañana. */
 function stockCalcCadena(movs, ordenes, dia){
   const ids = new Set(ordenes.map(o => o.id));
   const todas = ordenes.concat(((S.stock && S.stock.pasadas) || []).filter(o => !ids.has(o.id)));
-  const conMovs = movs.filter(m => m.tipo !== "aviso" && m.fecha < dia).map(m => m.fecha).sort();
-  // Desde el primer día con stock cargado, cada día cuenta (aunque ese día no se haya contado nada: sus ventas igual descuentan).
-  const previos = conMovs.length ? Array.from(new Set(conMovs.concat(todas.map(o => o.dia))))
-    .filter(d => d >= conMovs[0] && d < dia).sort() : [];
-  let arr = null, arrDia = null;
-  previos.forEach(d => {
-    const c = stockCalc(movs, todas, d, arr);
-    arr = {}; c.filas.forEach(r => { if (r.actual != null) arr[r.ins.id] = r.actual; });
-    arrDia = d;
-  });
-  const c = stockCalc(movs, todas, dia, arr);
-  c.arrDia = arrDia;
-  return c;
+  return stockCalc(movs, todas, dia);
 }
 
 const STK_EST = {
@@ -2483,18 +2568,21 @@ function panelStock(feria, ordenes, dia, nombre){
 
   const cuenta = { agotado:0, rojo:0, ambar:0, verde:0 };
   c.filas.forEach(r => { if (cuenta[r.est] != null) cuenta[r.est]++; });
+  const porRevisar = c.ajustes.filter(a => a.fuera && !a.m.revision).length;
   const cab = '<div class="sec-h" style="margin:16px 0 0"><h2>Stock en vivo</h2><span class="sub">' +
       diaLargo(dia) + (dia === hoy ? " · hoy" : "") + (nombre ? " · " + esc(nombre) : "") + "</span></div>" +
     '<div class="stk-res">' +
       '<span style="--c:var(--ok)"><i></i>' + cuenta.verde + " bien</span>" +
       '<span style="--c:var(--warn)"><i></i>' + cuenta.ambar + " atento</span>" +
       '<span style="--c:var(--bad)"><i></i>' + (cuenta.rojo + cuenta.agotado) + " crítico" + (cuenta.agotado ? " · " + cuenta.agotado + " agotado" : "") + "</span>" +
+      (porRevisar ? '<span style="--c:var(--bad)" class="stk-chip-dif"><i></i>' + porRevisar + (porRevisar === 1 ? " diferencia" : " diferencias") + " por revisar</span>" : "") +
       (puede ? '<span class="stk-vivo">● En vivo · se descuenta con cada venta</span>' : "") +
     "</div>" +
     (puede ? '<div class="stk-top">' +
-      '<button class="btn primary" data-stkform="conteo">' + (c.conteos || c.arrDia ? "Contar / corregir" : "Cargar stock del día") + "</button>" +
+      '<button class="btn primary" data-stkform="conteo">' + (c.arrancado ? "Contar / corregir" : "Cargar stock inicial") + "</button>" +
       '<button class="btn" data-stkform="repo">Llegó reposición</button>' +
-      '<button class="btn ghost" data-stkform="aviso">Avisar que algo falta</button></div>' : "");
+      '<button class="btn ghost" data-stkform="aviso">Avisar que algo falta</button>' +
+      (esAdmin() && c.arrancado ? '<button class="btn ghost" data-stkform="inicial">Fijar inicial</button>' : "") + "</div>" : "");
 
   const form = puede && S.stkForm && S.stkForm.feria === feria ? formStock(c) : "";
 
@@ -2508,12 +2596,12 @@ function panelStock(feria, ordenes, dia, nombre){
         (puede ? '<button class="btn sm" data-stkok="' + a.id + '">Atendido</button>' : "") + "</div>";
     }).join("") + "</div>" : "";
 
-  const vacio = c.arrDia && !c.conteos
+  const vacio = c.arrDia
     ? '<div class="panel stk-info"><b>Arrancó con lo que quedó el ' + diaLargo(c.arrDia) + ".</b> " +
       (puede ? "Si trajiste mercadería, usa <b>Llegó reposición</b>. Si algo no cuadra con lo que ves, <b>Contar / corregir</b>." : "") + "</div>"
-    : !c.conteos
-    ? '<div class="panel stk-info"><b>' + (puede ? "Todavía no se cargó el stock de hoy." : "Ese día no se cargó stock.") + "</b> " +
-      (puede ? "Toca <b>Cargar stock del día</b> y pon lo que se trajo a la feria. Desde ahí, cada venta lo va descontando sola." : "") +
+    : !c.arrancado
+    ? '<div class="panel stk-info"><b>' + (puede ? "Todavía no se cargó el stock inicial." : "Ese día no había stock cargado.") + "</b> " +
+      (puede ? "Toca <b>Cargar stock inicial</b> y pon lo que se trajo a la feria. Esa es la barra llena: desde ahí, cada venta lo va descontando sola." : "") +
       " Abajo igual ves lo que se consumió según las ventas.</div>"
     : "";
 
@@ -2521,7 +2609,8 @@ function panelStock(feria, ordenes, dia, nombre){
     ((a.minutos == null ? 1e9 : a.minutos) - (b.minutos == null ? 1e9 : b.minutos)));
   const tarjetas = '<div class="stk-grid">' + filas.map(r => {
     const e = STK_EST[r.est], q = fmtStock(r.ins, r.actual);
-    const ancho = r.pct == null ? (r.actual != null && r.actual > 0 ? 100 : 0) : Math.round(Math.min(1, r.pct) * 100);
+    // La barra se mide contra lo que arrancó la feria + lo repuesto: un conteo no la vuelve a llenar.
+    const ancho = r.pct == null ? 0 : Math.round(Math.min(1, r.pct) * 100);
     let pron = "";
     if (r.est === "sin") pron = r.vendido ? "Vendido hoy: " + fmtStock(r.ins, r.vendido).v : "Sin conteo todavía";
     else if (r.ins.manual) pron = r.est === "agotado" ? "Se acabó. Repón o cuenta si queda algo." : "No sale de las recetas: se actualiza contando";
@@ -2532,11 +2621,17 @@ function panelStock(feria, ordenes, dia, nombre){
     else if (r.vendido) pron = "Vendido: " + fmtStock(r.ins, r.vendido).v;
     else pron = "Sin ventas todavía";
     if (r.ins.salsa && r.est !== "sin") pron += " · estimado: cuenta las bolsas para afinar";
-    if (r.heredado && c.arrDia) pron += " · viene del " + diaLargo(c.arrDia);
+    if (r.ini != null && !r.movHoy && c.diaPrevio && r.iniT < new Date(dia + "T00:00:00-05:00").getTime())
+      pron += " · Arrancó con lo que quedó el " + diaLargo(c.diaPrevio);
+    // De dónde sale el número: con cuánto arrancó, lo repuesto y lo que no cuadró al contar.
+    const difMal = r.ajustes.some(a => a.fuera && !a.m.revision);
+    const traza = r.ini == null ? "" : '<div class="st">Inició con ' + fmtStock(r.ins, r.ini).v +
+      (r.repo ? " · repuesto +" + fmtStock(r.ins, r.repo).v : "") +
+      (!r.ins.manual && Math.abs(r.ajuste) > 1e-6 ? ' · <span class="' + (difMal ? "mal" : "dif") + '">conteos ' + fmtDif(r.ins, r.ajuste) + "</span>" : "") + "</div>";
     return '<div class="stk-card" data-ins="' + r.ins.id + '" data-est="' + r.est + '" style="--c:' + e.c + '">' +
       '<div class="sn"><b>' + esc(r.ins.n) + '</b><span class="stk-pill">' + e.t + "</span></div>" +
       '<div class="sv num">' + q.v + "</div><div class=\"ss\">" + esc(q.s) + "</div>" +
-      '<div class="stk-bar"><i style="width:' + ancho + '%"></i></div>' +
+      '<div class="stk-bar"><i style="width:' + ancho + '%"></i></div>' + traza +
       '<div class="sp">' + pron + "</div>" +
       (puede ? '<div class="stk-acc">' +
         '<button class="btn ghost sm" data-stkform="repo:' + r.ins.id + '">+ Repuse</button>' +
@@ -2570,7 +2665,56 @@ function panelStock(feria, ordenes, dia, nombre){
     '<tr><td>Refresco 12 / 9 oz</td><td style="text-align:left;white-space:normal">355 / 266 ml de concentrado preparado + 296 / 222 ml agua + 1 vaso</td></tr>' +
     "</tbody></table></details>";
 
-  return cab + form + avisos + vacio + tarjetas + manana + recetas;
+  return cab + form + avisos + vacio + panelDiferencias(c) + tarjetas + panelCuadre(c) + manana + recetas;
+}
+
+/* Los conteos que no cuadraron con el sistema ese día: qué decía el sistema,
+   qué contaron, la diferencia, el motivo y quién. Los que pasan la tolerancia
+   los revisa el administrador ("Cuadra" / "No cuadra"). */
+function panelDiferencias(c){
+  const lista = c.ajustes.filter(a => Math.abs(a.dif) > 1e-6);
+  if (!lista.length) return "";
+  const admin = esAdmin();
+  const pend = lista.filter(a => a.fuera && !a.m.revision).length;
+  return '<div class="panel stk-difs' + (pend ? " hay" : "") + '"><h3>Diferencias de conteo · ' + lista.length +
+    (pend ? ' <span class="mal">· ' + pend + " por revisar</span>" : "") + "</h3>" +
+    '<div class="ph">Lo que decía el sistema (inicial + repuesto − ventas − cortesías) contra lo que se contó. ' +
+    "Lo que se cuenta por unidad tiene que cuadrar exacto; lo que va a peso o a ojo tiene un margen. Fuera de margen, se pide el motivo.</div>" +
+    lista.map(a => {
+      const rev = a.m.revision;
+      const est = !a.fuera ? '<span class="ok">Dentro del margen</span>'
+        : rev === "ok" ? '<span class="ok">Cuadra · ' + esc((a.m.atendido_por || "").split(" ")[0]) + "</span>"
+        : rev === "observado" ? '<span class="mal">No cuadra · ' + esc((a.m.atendido_por || "").split(" ")[0]) + "</span>"
+        : '<span class="mal">Por revisar</span>';
+      return '<div class="stk-dif-f" data-dif="' + a.m.id + '"><div class="q"><b>' + esc(a.ins.n) + "</b>" +
+        "<small>Sistema " + fmtStock(a.ins, a.esperado).v + " · contaron " + fmtStock(a.ins, a.contado).v +
+        " · " + esc((a.m.por_nombre || "").split(" ")[0]) + " " + horaDe(new Date(a.m.creado_en)) + "</small>" +
+        (a.m.nota ? '<span class="nt">“' + esc(a.m.nota) + "”</span>" : a.fuera ? '<span class="nt mal">Sin motivo</span>' : "") + "</div>" +
+        '<div class="d num ' + (a.dif < 0 ? "neg" : "pos") + '">' + fmtDif(a.ins, a.dif) + "</div>" +
+        '<div class="e">' + est +
+        (admin && a.fuera ? '<span class="b"><button class="btn sm" data-stkrev="' + a.m.id + ':ok">Cuadra</button>' +
+          '<button class="btn ghost sm" data-stkrev="' + a.m.id + ':observado">No cuadra</button></span>' : "") + "</div></div>";
+    }).join("") + "</div>";
+}
+
+/* Cuadre desde que arrancó la feria hasta el final del día que se mira. */
+function panelCuadre(c){
+  const filas = c.filas.filter(r => r.ini != null && !r.ins.manual);
+  if (!filas.length) return "";
+  return '<div class="panel"><h3>Cuadre desde el inicio de la feria</h3>' +
+    '<div class="ph">Inicial + repuesto − ventas − cortesías ± diferencias de conteo = lo que hay. Las cortesías son pedidos regalados registrados en caja; ' +
+    "lo que se comió o regaló sin registrar aparece como diferencia.</div>" +
+    '<div style="overflow-x:auto"><table class="inv-t stk-t stk-cuadre"><thead><tr><th>Insumo</th><th>Inicial</th><th>+ Repuesto</th><th>− Ventas</th><th>− Cortesías</th><th>± Conteos</th><th>= Hay</th></tr></thead><tbody>' +
+    filas.map(r => {
+      const f = x => fmtStock(r.ins, x).v, mal = r.ajustes.some(a => a.fuera && !a.m.revision);
+      return "<tr><td>" + esc(r.ins.n) + (r.iniFijo ? " <small>inicial fijado</small>" : "") + "</td>" +
+        '<td class="num">' + f(r.ini) + "</td>" +
+        '<td class="num">' + (r.repo ? f(r.repo) : "—") + "</td>" +
+        '<td class="num">' + (r.venta ? f(r.venta) : "—") + "</td>" +
+        '<td class="num">' + (r.cort ? f(r.cort) : "—") + "</td>" +
+        '<td class="num' + (mal ? " cero" : "") + '">' + (Math.abs(r.ajuste) > 1e-6 ? fmtDif(r.ins, r.ajuste) : "—") + "</td>" +
+        '<td class="num"><b>' + f(r.actual) + "</b></td></tr>";
+    }).join("") + "</tbody></table></div></div>";
 }
 
 /* Formulario de conteo, reposición o aviso: de todos los insumos o de uno. */
@@ -2578,11 +2722,18 @@ function formStock(c){
   const F = S.stkForm;
   const lista = F.solo ? INSUMOS.filter(i => i.id === F.solo) : INSUMOS;
   const fila = id => c.filas.find(r => r.ins.id === id);
-  const titulo = { conteo:F.solo ? "Contar " + insumo(F.solo).n.toLowerCase() : (c.conteos ? "Contar lo que hay ahora" : "Cargar el stock del día"),
+  const titulo = { conteo:F.solo ? "Contar " + insumo(F.solo).n.toLowerCase() : (c.arrancado ? "Contar lo que hay ahora" : "Cargar el stock inicial"),
                    repo:F.solo ? "Repuse " + insumo(F.solo).n.toLowerCase() : "Llegó reposición",
+                   inicial:"Fijar el stock inicial de la feria",
                    aviso:"Avisar que algo se acaba" }[F.modo];
-  const ayuda = { conteo:"Pon lo que hay físicamente ahora. Desde este momento, cada venta se descuenta de aquí. Lo que dejes vacío no cambia.",
-                  repo:"Pon solo lo que llegó: se suma a lo que ya hay.",
+  const ayuda = { conteo:c.arrancado
+                    ? "Pon lo que hay físicamente ahora. Al lado ves lo que dice el sistema: si no cuadra, se guarda la diferencia. " +
+                      "Lo que se cuenta por unidad tiene que cuadrar exacto; si falta algo, pon el motivo. Si fue comida del equipo o algo regalado, " +
+                      "lo correcto es registrarlo en caja como cortesía. Lo que dejes vacío no cambia."
+                    : "Pon lo que se trajo a la feria. Esa es la barra llena: desde ahí, cada venta lo va descontando sola.",
+                  repo:"Pon solo lo que llegó: se suma a lo que ya hay y a la barra.",
+                  inicial:"Con cuánto arrancó la feria. Reemplaza la primera carga y es la barra llena; lo de ahora se recalcula desde ahí " +
+                    "(los conteos que se hicieron después siguen mandando). Lo que dejes vacío no cambia.",
                   aviso:"El administrador lo ve al toque en su pantalla de stock. Marca qué se acaba y, si quieres, deja una nota." }[F.modo];
   let cuerpo;
   if (F.modo === "aviso"){
@@ -2592,7 +2743,8 @@ function formStock(c){
   } else {
     cuerpo = lista.map((ins, n) => {
       const v = F.vals[ins.id] || {}, r = fila(ins.id);
-      const hay = r && r.actual != null ? "Ahora: " + fmtStock(ins, r.actual).v : ins.pdesc;
+      const hay = F.modo === "inicial" ? (r && r.ini != null ? "Inicial ahora: " + fmtStock(ins, r.ini).v : ins.pdesc)
+        : r && r.actual != null ? (F.modo === "conteo" ? "Sistema: " : "Ahora: ") + fmtStock(ins, r.actual).v : ins.pdesc;
       const campo = (k, ph, lbl) => '<label class="stk-f"><input type="number" inputmode="decimal" min="0" step="any" placeholder="' + ph + '"' +
         ' data-stk="' + ins.id + ":" + k + '" value="' + esc(v[k] == null ? "" : v[k]) + '"><span>' + lbl + "</span></label>";
       const ins2 = ins.cuenta === "pu" ? campo("p", "0", ins.pnp) + campo("u", "0", "sueltos (" + ins.uso + ")")
@@ -2601,13 +2753,49 @@ function formStock(c){
         : ins.cuenta === "u" ? campo("k", "0", ins.uso)
         : campo("k", "0", ins.pnp + " (0.5 = media)");
       return '<div class="inv-row' + (n === 0 ? " pri" : "") + '"><div class="inv-n"><b>' + esc(ins.n) + "</b><span>" + esc(ins.pdesc) + " · " + esc(hay) + "</span></div>" +
-        '<div class="stk-ins">' + ins2 + "</div></div>";
+        '<div class="stk-ins">' + ins2 + "</div></div>" +
+        (F.modo === "conteo" ? '<div class="stk-difbox" data-difbox="' + ins.id + '">' + difBox(ins, c) + "</div>" : "");
     }).join("");
   }
   return '<div class="panel stk-form"><h3>' + esc(titulo) + '</h3><div class="ph">' + ayuda + "</div>" + cuerpo +
     '<div class="stk-fbar"><button class="btn ghost" data-stkform="">Cancelar</button>' +
     '<button class="btn primary" id="stkGuardar"' + (F.enviando ? " disabled" : "") + ">" +
-    (F.enviando ? "Guardando…" : F.modo === "aviso" ? "Enviar aviso" : F.modo === "repo" ? "Sumar al stock" : "Guardar conteo") + "</button></div></div>";
+    (F.enviando ? "Guardando…" : F.modo === "aviso" ? "Enviar aviso" : F.modo === "repo" ? "Sumar al stock" : F.modo === "inicial" ? "Guardar inicial" : "Guardar conteo") + "</button></div></div>";
+}
+
+/* Lo que va a quedar como diferencia si se guarda este conteo. null si no
+   hay con qué comparar (es la carga) o todavía no se escribió nada. */
+function difConteo(ins, c){
+  const F = S.stkForm, r = c.filas.find(x => x.ins.id === ins.id);
+  const q = aUso(ins, F.vals[ins.id]);
+  if (q == null || !r || r.actual == null) return null;
+  const dif = q - r.actual, tol = stkTol(ins, r.consDesde);
+  return { q, esperado:r.actual, dif, tol, fuera:!ins.manual && Math.abs(dif) > tol + 1e-6 };
+}
+function motivoDe(id){
+  const F = S.stkForm, m = (F.mot || {})[id] || "", x = ((F.motx || {})[id] || "").trim();
+  return m && x ? m + ": " + x : m || x;
+}
+/* Debajo de cada insumo del conteo: la diferencia con el sistema y, si pasa el
+   margen, los motivos (obligatorio elegir uno o escribirlo). */
+function difBox(ins, c){
+  const d = difConteo(ins, c);
+  if (!d || ins.manual) return "";
+  if (Math.abs(d.dif) < 1e-6) return '<div class="stk-difl ok">Cuadra con el sistema</div>';
+  const F = S.stkForm, txt = (d.dif < 0 ? "Faltan " : "Sobran ") + fmtDif(ins, d.dif).slice(1);
+  if (!d.fuera) return '<div class="stk-difl ok">' + txt + " · dentro del margen</div>";
+  const mot = (F.mot || {})[ins.id] || "";
+  return '<div class="stk-difl mal">' + txt + " respecto al sistema · ¿por qué?</div>" +
+    '<div class="stk-chips">' + STK_MOTIVOS.map(m =>
+      '<button class="opt" data-stkmot="' + ins.id + "|" + esc(m) + '" aria-pressed="' + (mot === m) + '">' + esc(m) + "</button>").join("") + "</div>" +
+    '<input type="text" maxlength="200" data-stkmotx="' + ins.id + '" placeholder="Cuenta qué pasó (ej.: se cayeron 2 al piso)" value="' + esc(((F.motx || {})[ins.id]) || "") + '">';
+}
+function pintarDif(id){
+  const box = document.querySelector('[data-difbox="' + id + '"]'), s = S.stock, F = S.stkForm;
+  if (!box || !s || !F) return;
+  const c = stockCalcCadena(s.movs, S.role === "admin" ? S.ordSel : S.ordenes, diaDe(new Date()));
+  const html = difBox(insumo(id), c);
+  if (box.innerHTML !== html) box.innerHTML = html;
 }
 
 async function guardarStock(){
@@ -2620,12 +2808,29 @@ async function guardarStock(){
     movs = (F.sel.length ? F.sel : ["otro"]).map(id => ({ tipo:"aviso", insumo:id, nota }));
   } else {
     movs = [];
+    const s = S.stock;
+    const c = F.modo === "conteo" && s ? stockCalcCadena(s.movs, S.role === "admin" ? S.ordSel : S.ordenes, diaDe(new Date())) : null;
+    let sinMotivo = null;
     INSUMOS.forEach(ins => {
       if (F.solo && ins.id !== F.solo) return;
       const q = aUso(ins, F.vals[ins.id]);
-      if (q != null) movs.push({ tipo:F.modo, insumo:ins.id, cantidad:Math.round(q * 100) / 100 });
+      if (q == null) return;
+      const m = { tipo:F.modo, insumo:ins.id, cantidad:Math.round(q * 100) / 100 };
+      const d = c ? difConteo(ins, c) : null;
+      if (d){
+        m.esperado = Math.round(d.esperado * 100) / 100;      // lo que decía el sistema, para la auditoría
+        const mot = motivoDe(ins.id);
+        if (d.fuera && !mot && !sinMotivo) sinMotivo = ins;
+        if (mot && Math.abs(d.dif) > 1e-6) m.nota = mot;
+      }
+      movs.push(m);
     });
     if (!movs.length) return toast("Escribe al menos una cantidad.");
+    if (sinMotivo){
+      const box = document.querySelector('[data-difbox="' + sinMotivo.id + '"]');
+      if (box) box.scrollIntoView({ block:"center", behavior:"smooth" });
+      return toast("Falta el motivo de la diferencia en " + sinMotivo.n.toLowerCase() + ".");
+    }
     if (F.modo === "repo" && movs.every(m => !m.cantidad)) return toast("La reposición está en cero.");
   }
   F.enviando = true; render();
@@ -2636,7 +2841,7 @@ async function guardarStock(){
     else toast("No se pudo guardar: " + error.message);
     return render();
   }
-  toast(F.modo === "aviso" ? "Aviso enviado." : F.modo === "repo" ? "Reposición sumada." : "Stock actualizado.");
+  toast(F.modo === "aviso" ? "Aviso enviado." : F.modo === "repo" ? "Reposición sumada." : F.modo === "inicial" ? "Inicial guardado." : "Stock actualizado.");
   S.stkForm = null;
   await cargarStock(F.feria, true);
   render();
@@ -3618,7 +3823,7 @@ async function manejarClick(ev){
     const [modo, solo] = g("data-stkform").split(":");
     if (!modo){ S.stkForm = null; return render(); }
     S.stkForm = { feria:stkFeria(), modo, solo:modo === "aviso" ? null : (solo || null),
-                  vals:{}, sel:modo === "aviso" && solo ? [solo] : [], nota:"", enviando:false };
+                  vals:{}, sel:modo === "aviso" && solo ? [solo] : [], nota:"", mot:{}, motx:{}, enviando:false };
     render();
     const fm = $(".stk-form");
     if (fm){ fm.scrollIntoView({ block:"start", behavior:"smooth" }); const i = fm.querySelector("input"); if (i && modo !== "aviso") i.focus({ preventScroll:true }); }
@@ -3627,6 +3832,20 @@ async function manejarClick(ev){
   if (t.hasAttribute("data-stkchip") && S.stkForm){
     const id = g("data-stkchip"), sel = S.stkForm.sel, k = sel.indexOf(id);
     if (k >= 0) sel.splice(k, 1); else sel.push(id);
+    return render();
+  }
+  if (t.hasAttribute("data-stkmot") && S.stkForm){
+    const v = g("data-stkmot"), k = v.indexOf("|"), id = v.slice(0, k), m = v.slice(k + 1);
+    S.stkForm.mot[id] = S.stkForm.mot[id] === m ? "" : m;
+    return pintarDif(id);
+  }
+  if (t.hasAttribute("data-stkrev")){
+    const [id, rev] = g("data-stkrev").split(":");
+    const { error } = await sb.rpc("revisar_ajuste_stock", { p_id:id, p_revision:rev });
+    if (error) return toast(faltaLaTabla(error) || /revisar_ajuste_stock/.test(error.message)
+      ? "Falta correr en Supabase la migración stock_cuadre." : "No se pudo guardar: " + error.message);
+    toast(rev === "ok" ? "Marcada como que cuadra." : "Marcada como que no cuadra.");
+    await cargarStock(stkFeria(), true);
     return render();
   }
   if (t.id === "stkGuardar") return guardarStock();
@@ -3980,7 +4199,10 @@ document.addEventListener("input", ev => {
     const [id, k] = campoStk.split(":");
     (S.stkForm.vals[id] || (S.stkForm.vals[id] = {}))[k] = ev.target.value;
     ev.target.setAttribute("value", ev.target.value);   // así un redibujo no ve "cambios" y no reemplaza el botón
+    if (S.stkForm.modo === "conteo") pintarDif(id);
   }
+  const motStk = S.stkForm && ev.target.getAttribute && ev.target.getAttribute("data-stkmotx");
+  if (motStk){ S.stkForm.motx[motStk] = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.stkForm && ev.target.id === "stkNota"){ S.stkForm.nota = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.inv && ev.target.id === "invNota"){ S.inv.nota = ev.target.value; invTocar(); invPintarEstado(); }
 });

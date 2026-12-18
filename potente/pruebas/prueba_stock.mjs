@@ -32,13 +32,33 @@ dice('el pan sube a 32', await valor(p, 'pan') === '32 u');
 dice('y sale del rojo', (await tarjeta(p, 'pan').getAttribute('data-est')) !== 'rojo');
 
 /* ============ 3 · CONTAR EN KILOS ============ */
-titulo('un conteo en kilos fija el stock');
+titulo('un conteo en kilos corrige el stock, pero no vuelve a llenar la barra');
+const ancho = async id => p.evaluate(i => parseFloat(document.querySelector('.stk-card[data-ins="' + i + '"] .stk-bar i').style.width), id);
+const nRpc = () => p.evaluate(() => window.__D.llamadas.filter(l => l.nombre === 'registrar_stock').length);
 await tarjeta(p, 'papas').locator('[data-stkform^="conteo:"]').click(); await p.waitForTimeout(300);
-await p.fill('[data-stk="papas:k"]', '5.5'); await p.waitForTimeout(150);
+await p.fill('[data-stk="papas:k"]', '5.5'); await p.waitForTimeout(300);
+dice('muestra lo que faltaría contra el sistema', /Faltan .*¿por qué\?/.test(await p.textContent('[data-difbox="papas"]')));
+let antes = await nRpc();
+await p.locator('#stkGuardar').click(); await p.waitForTimeout(700);
+dice('sin motivo no se guarda una diferencia grande', (await nRpc()) === antes);
+await p.locator('[data-stkmot^="papas|Se cayó"]').click(); await p.waitForTimeout(200);
 await p.locator('#stkGuardar').click(); await p.waitForTimeout(900);
 env = await p.evaluate(() => window.__D.llamadas.filter(l => l.nombre === 'registrar_stock').pop());
 dice('5.5 kg viajan como 5500 g', env.args.p_movs[0].cantidad === 5500 && env.args.p_movs[0].tipo === 'conteo');
+dice('viaja lo que decía el sistema y el motivo', env.args.p_movs[0].esperado > 9000 && /Se cayó/.test(env.args.p_movs[0].nota || ''));
 dice('las papas quedan en 5.5 kg', await valor(p, 'papas') === '5.5 kg');
+dice('la barra queda a la mitad, no llena (5.5 de 10 kg)', Math.abs((await ancho('papas')) - 55) <= 1);
+dice('la diferencia aparece para revisar', /Papas nativas[\s\S]*Por revisar/.test(await p.textContent('.stk-difs')));
+dice('el cuadre la muestra', /Papas nativas/.test(await p.textContent('.stk-cuadre')));
+
+titulo('un conteo que cuadra no pide motivo');
+await tarjeta(p, 'pan').locator('[data-stkform^="conteo:"]').click(); await p.waitForTimeout(300);
+await p.fill('[data-stk="pan:p"]', '2'); await p.fill('[data-stk="pan:u"]', '2'); await p.waitForTimeout(300);
+dice('dice que cuadra', /Cuadra con el sistema/.test(await p.textContent('[data-difbox="pan"]')));
+antes = await nRpc();
+await p.locator('#stkGuardar').click(); await p.waitForTimeout(900);
+dice('se guarda sin pedir nada', (await nRpc()) === antes + 1);
+dice('la barra del pan no vuelve al 100%', (await ancho('pan')) < 100);
 
 /* ============ 4 · AVISAR ============ */
 titulo('el equipo avisa que algo se acaba');
@@ -67,8 +87,12 @@ dice('y 760 g de papas menos (5.5 → 4.7 kg)', await valor(p, 'papas') === '4.7
 /* ============ 6 · AVISO EN CAJA ============ */
 titulo('caja ve en rojo lo que se acaba');
 await tarjeta(p, 'salchicha').locator('[data-stkform^="conteo:"]').click(); await p.waitForTimeout(300);
-await p.fill('[data-stk="salchicha:p"]', '0'); await p.fill('[data-stk="salchicha:u"]', '3'); await p.waitForTimeout(150);
+await p.fill('[data-stk="salchicha:p"]', '0'); await p.fill('[data-stk="salchicha:u"]', '3'); await p.waitForTimeout(300);
+await p.locator('[data-stkmot^="salchicha|Comida"]').click(); await p.waitForTimeout(200);
+await p.fill('[data-stkmotx="salchicha"]', 'almuerzo'); await p.waitForTimeout(150);
 await p.locator('#stkGuardar').click(); await p.waitForTimeout(900);
+env = await p.evaluate(() => window.__D.llamadas.filter(l => l.nombre === 'registrar_stock').pop());
+dice('el motivo elegido y lo escrito viajan juntos', env.args.p_movs[0].nota === 'Comida del equipo: almuerzo');
 await p.locator('#chipRole').click(); await p.waitForTimeout(300);
 await p.locator('.role[data-rol="caja"]').click(); await p.waitForTimeout(1000);
 dice('aparece el aviso de stock en caja', /Salchicha/.test((await p.textContent('.stk-alerta')) || ''));
@@ -107,6 +131,24 @@ if (await ver.count()){ await ver.click(); await p.waitForTimeout(900); }
 await p.locator('[data-sub="stock"]').click(); await p.waitForTimeout(1200);
 dice('la pestaña Stock en vivo se dibuja', (await p.locator('.stk-card').count()) >= 15);
 dice('el administrador también puede reponer', (await p.locator('[data-stkform="repo"]').count()) === 1);
+
+titulo('el administrador fija el inicial y revisa diferencias');
+await p.evaluate(() => {
+  const D = window.__D, t = m => new Date(Date.now() - m * 60000).toISOString();
+  D.stock.push({ id:"c9", feria_id:"fa", fecha:D.HOY, tipo:"conteo", insumo:"salchicha", cantidad:30, esperado:40, nota:null, creado_en:t(100), por_nombre:"Fabricio Salvago", revision:null });
+});
+await p.locator('[data-sub="stock"]').click(); await p.waitForTimeout(1200);
+dice('ve la diferencia sin motivo', /Sin motivo/.test(await p.textContent('.stk-difs')));
+await p.locator('[data-stkrev="c9:observado"]').click(); await p.waitForTimeout(900);
+dice('la marca como que no cuadra',
+  await p.evaluate(() => window.__D.stock.find(m => m.id === 'c9').revision === 'observado'));
+dice('y queda a la vista', /No cuadra/.test(await p.textContent('.stk-difs')));
+await p.locator('[data-stkform="inicial"]').click(); await p.waitForTimeout(300);
+await p.fill('[data-stk="pan:p"]', '1'); await p.fill('[data-stk="pan:u"]', '0'); await p.waitForTimeout(150);
+await p.locator('#stkGuardar').click(); await p.waitForTimeout(900);
+env = await p.evaluate(() => window.__D.llamadas.filter(l => l.nombre === 'registrar_stock').pop());
+dice('el inicial viaja como tipo "inicial"', env.args.p_movs[0].tipo === 'inicial' && env.args.p_movs[0].cantidad === 15);
+dice('el cuadre dice que el pan inició con 15', /Pan brioche\s*inicial fijado\s*15 u/.test(await p.textContent('.stk-cuadre')));
 await p.close();
 
 await cerrar(b, 'prueba_stock');

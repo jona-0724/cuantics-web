@@ -262,8 +262,13 @@
     },
     registrar_stock: a => {
       (a.p_movs || []).forEach(m => _D.stock.push({ id:uid(), feria_id:a.p_feria, fecha:HOY, tipo:m.tipo, insumo:m.insumo,
-        cantidad:m.tipo === "aviso" ? null : m.cantidad, nota:m.nota || null, creado_en:new Date().toISOString(),
-        por_nombre:_D.perfil.nombre, atendido_en:null }));
+        cantidad:m.tipo === "aviso" ? null : m.cantidad, esperado:m.esperado == null ? null : m.esperado,
+        nota:m.nota || null, creado_en:new Date().toISOString(),
+        por_nombre:_D.perfil.nombre, atendido_en:null, revision:null }));
+    },
+    revisar_ajuste_stock: a => {
+      const m = _D.stock.find(x => x.id === a.p_id && x.tipo === "conteo");
+      if (m){ m.revision = a.p_revision; m.atendido_en = new Date().toISOString(); m.atendido_por = _D.perfil.nombre; }
     },
     atender_aviso_stock: a => {
       const m = _D.stock.find(x => x.id === a.p_id);
