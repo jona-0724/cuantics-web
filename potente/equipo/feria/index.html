@@ -555,6 +555,7 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-card .st{font-size:12px;color:var(--ink-3);margin:-2px 0 6px}
 .stk-card .st .dif{color:var(--warn)}.stk-card .st .mal{color:var(--bad);font-weight:700}
 .stk-difbox:empty{display:none}
+.cort-aviso{margin:0 0 8px;padding:9px 12px;border-radius:10px;background:#2a1020;border:1px solid #d0508a;color:var(--ink);font-size:13.5px}
 .stk-difbox{padding:0 0 12px}
 .stk-difbox input{width:100%;margin-top:8px}
 .stk-difl{font-size:13.5px;font-weight:600;margin-bottom:8px}
@@ -841,6 +842,7 @@ function mapOrden(o, items){
            pago:o.medio_pago, estado:o.estado, nota:o.nota || "",
            cliente:o.cliente || "", posOk:!!o.pos_ok, editada:o.editada_en || null,
            cajero_id:o.cajero_id, cocinero_id:o.cocinero_id,
+           cortEst:o.cortesia_estado || (o.medio_pago === "cortesia" ? "pendiente" : null), cortPor:o.cortesia_por || "",
            tsPrep:o.iniciada_en, tsListo:o.lista_en, tsEntregado:o.entregada_en };
 }
 function mapItem(i){
@@ -2554,7 +2556,7 @@ function tabStock(){
   const diasOrd = Array.from(new Set(S.ordSel.map(o => o.dia).concat(((S.stock && S.stock.feria === S.feriaSel) ? S.stock.movs : []).map(m => m.fecha)))).sort();
   let dia = S.diaSel !== "todos" ? S.diaSel
     : (f && f.inicio <= hoy && (!f.fin || f.fin >= hoy)) || !diasOrd.length ? hoy : diasOrd[diasOrd.length - 1];
-  return barraDia() + panelStock(S.feriaSel, S.ordSel, dia, f ? f.nombre : "");
+  return barraDia() + panelStock(S.feriaSel, S.ordSel, dia, f ? f.nombre : "") + panelCortesias(S.ordSel);
 }
 
 function panelStock(feria, ordenes, dia, nombre){
@@ -2695,6 +2697,33 @@ function panelDiferencias(c){
         (admin && a.fuera ? '<span class="b"><button class="btn sm" data-stkrev="' + a.m.id + ':ok">Cuadra</button>' +
           '<button class="btn ghost sm" data-stkrev="' + a.m.id + ':observado">No cuadra</button></span>' : "") + "</div></div>";
     }).join("") + "</div>";
+}
+
+/* Cortesías: las que registró el equipo esperan que el administrador las
+   apruebe. Se muestran todas las pendientes de la feria (de cualquier día) y
+   las ya revisadas, para que el cuadre del stock se lea con ellas. */
+function panelCortesias(ordenes){
+  if (!esAdmin()) return "";
+  const cs = (ordenes || []).filter(o => o.pago === "cortesia" && o.estado !== "anulado")
+    .sort((a, b) => (a.cortEst === "pendiente" ? 0 : 1) - (b.cortEst === "pendiente" ? 0 : 1) || (a.ts < b.ts ? 1 : -1));
+  if (!cs.length) return "";
+  const pend = cs.filter(o => o.cortEst === "pendiente").length;
+  const fila = o => {
+    const est = o.cortEst === "aprobada" ? '<span class="ok">Aprobada' + (o.cortPor ? " · " + esc(o.cortPor.split(" ")[0]) : "") + "</span>"
+      : o.cortEst === "rechazada" ? '<span class="mal">Rechazada' + (o.cortPor ? " · " + esc(o.cortPor.split(" ")[0]) : "") + "</span>"
+      : '<span class="mal">Por aprobar</span>';
+    const que = o.items.map(i => i.qty + "× " + i.nombre).join(" · ");
+    return '<div class="stk-dif-f" data-cortf="' + o.id + '"><div class="q"><b>#' + o.num + " · " + esc(o.cliente || "Sin nombre") + "</b>" +
+      "<small>" + esc(que) + " · " + diaLargo(o.dia) + " " + o.hora + "</small>" +
+      (o.nota ? '<span class="nt">“' + esc(o.nota) + "”</span>" : '<span class="nt mal">Sin motivo</span>') + "</div>" +
+      '<div class="e">' + est +
+      (o.cortEst !== "aprobada" ? '<span class="b"><button class="btn sm" data-cort="' + o.id + ':1">Aprobar</button>' +
+        (o.cortEst === "pendiente" ? '<button class="btn ghost sm" data-cort="' + o.id + ':0">Rechazar</button>' : "") + "</span>" : "") + "</div></div>";
+  };
+  return '<div class="panel stk-difs' + (pend ? " hay" : "") + '"><h3>Cortesías · ' + cs.length +
+    (pend ? ' <span class="mal">· ' + pend + " por aprobar</span>" : "") + "</h3>" +
+    '<div class="ph">Pedidos regalados (S/ 0). Descuentan stock igual que una venta; las del equipo esperan tu aprobación.</div>' +
+    cs.slice(0, 40).map(fila).join("") + "</div>";
 }
 
 /* Cuadre desde que arrancó la feria hasta el final del día que se mira. */
@@ -3207,7 +3236,8 @@ function tabResumen(){
     kpi("Producto estrella", mejor ? mejor.nombre : "—", mejor ? mejor.unid + " uds · " + soles(mejor.monto) : "Sin ventas aún") +
     "</div>";
 
-  return barraDia() + panelPunto0(a) + panelStand() + kpis + panelCalor() + panelProductos(a) + chartDias(a) + panelProductoDia(a) +
+  const cortPend = S.ordSel.some(o => o.pago === "cortesia" && o.estado !== "anulado" && o.cortEst === "pendiente");
+  return barraDia() + (cortPend ? panelCortesias(S.ordSel) : "") + panelPunto0(a) + panelStand() + kpis + panelCalor() + panelProductos(a) + chartDias(a) + panelProductoDia(a) +
     panelProduccion(a) + panelHoras(a) + panelPagos(a) + panelMatriz(a);
 }
 function panelStand(){
@@ -3750,7 +3780,10 @@ function pintarModal(){
         '<span class="sw" style="background:' + p.color + '"></span><span style="color:var(--ink)">' + esc(p.nombre) +
         "<small>" + (p.id === "qr" ? "Billetera" : p.id === "qrpos" ? "QR del POS" : p.id === "tarjeta" ? "Débito o crédito" : "Con vuelto") + "</small></span></button>").join("") +
       "</div>" +
-      '<input id="nota" type="text" placeholder="Nota general del pedido (opcional)" value="' + esc(s.nota || "") + '" style="width:100%;margin-bottom:14px">' +
+      (s.pago === "cortesia" && !esAdmin()
+        ? '<div class="cort-aviso">La cortesía la tiene que aprobar el administrador. Escribe para quién es y por qué.</div>' : "") +
+      '<input id="nota" type="text" placeholder="' + (s.pago === "cortesia" ? "¿Para quién y por qué es cortesía? (obligatorio)" : "Nota general del pedido (opcional)") +
+        '" value="' + esc(s.nota || "") + '" style="width:100%;margin-bottom:14px">' +
       '<div style="display:flex;gap:10px"><button class="btn ghost" data-cerrar-sheet="1" style="flex:1">Volver</button>' +
       '<button class="btn primary" id="confirmar" style="flex:2"' + (s.pago && !s.enviando ? "" : " disabled") + ">" +
       (s.enviando ? "Guardando…" : ed ? "Guardar los cambios" : "Registrar y mandar a cocina") + "</button></div>";
@@ -3838,6 +3871,14 @@ async function manejarClick(ev){
     const v = g("data-stkmot"), k = v.indexOf("|"), id = v.slice(0, k), m = v.slice(k + 1);
     S.stkForm.mot[id] = S.stkForm.mot[id] === m ? "" : m;
     return pintarDif(id);
+  }
+  if (t.hasAttribute("data-cort")){
+    const [id, ok] = g("data-cort").split(":");
+    const { error } = await sb.rpc("aprobar_cortesia", { p_orden:id, p_ok:ok === "1" });
+    if (error) return toast(faltaLaTabla(error) || /aprobar_cortesia/.test(error.message)
+      ? "Falta correr en Supabase la migración cortesias_aprobacion." : "No se pudo guardar: " + error.message);
+    toast(ok === "1" ? "Cortesía aprobada." : "Cortesía rechazada.");
+    return refrescarAdmin();
   }
   if (t.hasAttribute("data-stkrev")){
     const [id, rev] = g("data-stkrev").split(":");
@@ -4019,6 +4060,11 @@ async function manejarClick(ev){
   if (t.id === "confirmar"){
     const s = S.sheet; if (!s.pago || s.enviando) return;
     if (!S.editando && !String(($("#cliente") ? $("#cliente").value : s.cliente) || "").trim()) return faltaNombre("#cliente");
+    if (s.pago === "cortesia" && !String(($("#nota") ? $("#nota").value : s.nota) || "").trim()){
+      toast("Escribe para quién y por qué es la cortesía.");
+      if ($("#nota")) $("#nota").focus();
+      return;
+    }
     s.enviando = true; pintarModal();
     const total = totalCarrito();
     const nota = ($("#nota") && $("#nota").value) || s.nota || "";

@@ -208,7 +208,11 @@
     const id = uid();
     _D.ordenes.push({ id, feria_id:feria, bloque_id:a.p_bloque || null, numero, creado_en:new Date().toISOString(),
       dia:HOY, medio_pago:a.p_medio, estado:"cola", nota:a.p_nota || "", cliente:a.p_cliente || "",
-      total, pos_ok:false, editada_en:null, cajero_id:_D.perfil.id });
+      total, pos_ok:false, editada_en:null, cajero_id:_D.perfil.id,
+      // Igual que el trigger: la cortesía del admin nace aprobada; la del equipo, pendiente.
+      cortesia_estado:a.p_medio === "cortesia" ? (_admin ? "aprobada" : "pendiente") : null,
+      cortesia_por:a.p_medio === "cortesia" && _admin ? _D.perfil.nombre : null,
+      cortesia_en:a.p_medio === "cortesia" && _admin ? new Date().toISOString() : null });
     items.forEach(i => _D.items.push({ id:uid(), orden_id:id, sku:i.sku, nombre:i.nombre, categoria:i.categoria,
       cantidad:i.cantidad, precio:i.precio, subtotal:i.subtotal, opciones:i.opciones || {}, salsas:i.salsas || [], nota:i.nota || "" }));
     return numero;
@@ -269,6 +273,14 @@
     revisar_ajuste_stock: a => {
       const m = _D.stock.find(x => x.id === a.p_id && x.tipo === "conteo");
       if (m){ m.revision = a.p_revision; m.atendido_en = new Date().toISOString(); m.atendido_por = _D.perfil.nombre; }
+    },
+    aprobar_cortesia: a => {
+      if (!_admin) throw new Error("solo el administrador aprueba cortesías");
+      const o = _D.ordenes.find(x => x.id === a.p_orden);
+      if (!o || o.medio_pago !== "cortesia") throw new Error("no es una cortesía");
+      o.cortesia_estado = a.p_ok ? "aprobada" : "rechazada";
+      o.cortesia_por = _D.perfil.nombre;
+      o.cortesia_en = new Date().toISOString();
     },
     atender_aviso_stock: a => {
       const m = _D.stock.find(x => x.id === a.p_id);

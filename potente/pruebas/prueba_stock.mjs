@@ -151,4 +151,43 @@ dice('el inicial viaja como tipo "inicial"', env.args.p_movs[0].tipo === 'inicia
 dice('el cuadre dice que el pan inició con 15', /Pan brioche\s*inicial fijado\s*15 u/.test(await p.textContent('.stk-cuadre')));
 await p.close();
 
+/* ============ 10 · CORTESÍAS ============ */
+titulo('la cortesía del equipo pide motivo y queda por aprobar');
+p = await abrir(b, problemas, 'feriante');
+await entrar(p, 'FERIA MARCIANA', 'caja');
+await agregar(p, 'pancho');
+await p.locator('#cobrar').click(); await p.waitForTimeout(350);
+await p.locator('[data-pay="cortesia"]').click(); await p.waitForTimeout(200);
+dice('avisa que la aprueba el administrador', (await p.locator('.cort-aviso').count()) === 1);
+const nCrear = () => p.evaluate(() => window.__D.llamadas.filter(l => l.nombre === 'crear_orden').length);
+antes = await nCrear();
+await p.locator('#confirmar').click(); await p.waitForTimeout(700);
+dice('sin nota no deja registrar', (await nCrear()) === antes);
+await p.fill('#nota', 'para el dueño del stand vecino'); await p.waitForTimeout(150);
+await p.locator('#confirmar').click(); await p.waitForTimeout(900);
+dice('con nota sí la registra', (await nCrear()) === antes + 1);
+dice('queda pendiente de aprobación',
+  await p.evaluate(() => { const o = window.__D.ordenes.filter(x => x.medio_pago === 'cortesia').pop(); return !!o && o.cortesia_estado === 'pendiente' && /stand vecino/.test(o.nota); }));
+await p.close();
+
+titulo('el administrador la ve en Resumen y la aprueba');
+p = await abrir(b, problemas, 'admin', 1200);
+await p.evaluate(() => {
+  const D = window.__D, t = m => new Date(Date.now() - m * 60000).toISOString();
+  D.ordenes.push({ id:"oc", feria_id:"fa", bloque_id:"b1", numero:50, creado_en:t(15), dia:D.HOY, medio_pago:"cortesia", estado:"entregado",
+    nota:"para el dueño del stand vecino", cliente:"Vecino", total:0, pos_ok:false, editada_en:null,
+    cortesia_estado:"pendiente", cortesia_por:null, cortesia_en:null });
+  D.items.push({ id:"ic", orden_id:"oc", sku:"pancho", nombre:"Pancho Hot-Dog", categoria:"Panchos", cantidad:1, precio:5, subtotal:5, opciones:{}, salsas:[], nota:"" });
+});
+await entrar(p, 'FERIA MARCIANA', 'admin');
+const ver2 = p.locator('[data-verferia="fa"]');
+if (await ver2.count()){ await ver2.click(); await p.waitForTimeout(900); }
+dice('el Resumen muestra la cortesía "Por aprobar"', /Por aprobar/.test((await p.textContent('.stk-difs')) || ''));
+await p.locator('[data-cort="oc:1"]').click(); await p.waitForTimeout(1200);
+dice('al aprobar la orden queda aprobada',
+  await p.evaluate(() => window.__D.ordenes.find(o => o.id === 'oc').cortesia_estado === 'aprobada'));
+await p.locator('[data-sub="stock"]').click(); await p.waitForTimeout(1200);
+dice('y en Stock se lee "Aprobada"', /Aprobada/.test(await p.textContent('[data-cortf="oc"]')));
+await p.close();
+
 await cerrar(b, 'prueba_stock');
