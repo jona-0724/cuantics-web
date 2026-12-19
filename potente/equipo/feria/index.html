@@ -2482,7 +2482,7 @@ function stockCalc(movs, ordenes, dia){
   const E = {};
   INSUMOS.forEach(i => { E[i.id] = { cur:null, ini:null, iniT:null, tope:0, repo:0, venta:0, cort:0, uso:0, ajuste:0, ajustes:[], cons:0, vendido:0, reciente:0,
                                       base:null, bRepo:0, bVenta:0, bCort:0, bUso:0,              // desde el último conteo o el inicial
-                                      dIni:null, dHoy:false, dRepo:0, dVenta:0, dCort:0, dUso:0, dAjuste:0 }; });  // en el día que se mira
+                                      dIni:null, dHoy:false, dRepo:0, dVenta:0, dCort:0, dUso:0, dAjuste:0, porDia:{} }; });  // en el día que se mira
   const nuevaBase = (st, q, t, m, tipo) => { st.base = { q, t, quien:m ? m.por_nombre : "", tipo, fecha:m ? m.fecha : null }; st.bRepo = 0; st.bVenta = 0; st.bCort = 0; st.bUso = 0; };
   const arrancar = (st, id, q, t, m) => {
     const x = iniFijo[id] ? +iniFijo[id].cantidad : q;
@@ -2502,6 +2502,7 @@ function stockCalc(movs, ordenes, dia){
         if (e.o.dia === dia){ st.vendido += q; if (ventana && ahora - e.o.t <= ventana * 60000) st.reciente += q; }
         if (st.cur == null) return;              // vendido antes de cargar: no hay de dónde descontar
         st.cur -= q; st.cons += q;
+        st.porDia[e.o.dia] = (st.porDia[e.o.dia] || 0) + q;
         if (e.o.cort){ st.cort += q; st.bCort += q; } else { st.venta += q; st.bVenta += q; }
         if (e.o.dia === dia){ if (e.o.cort) st.dCort += q; else st.dVenta += q; }
       });
@@ -2515,6 +2516,7 @@ function stockCalc(movs, ordenes, dia){
     if (m.tipo === "uso"){
       if (st.cur == null) return;
       st.cur -= q; st.uso += q; st.bUso += q;
+      st.porDia[m.fecha] = (st.porDia[m.fecha] || 0) + q;
       if (m.fecha === dia) st.dUso += q;
       return;
     }
@@ -2558,13 +2560,25 @@ function stockCalc(movs, ordenes, dia){
       if (actual < ins.paq * 0.25) est = "rojo";
       else if (actual < ins.paq * 0.5 && est === "verde") est = "ambar";
     }
+    // Contra un día de feria: lo que se usó el día anterior que más se usó
+    // (ventas + cortesías + uso interno). Si lo que queda no cubre lo que falta
+    // de un día así, no está bien aunque hoy todavía no haya ritmo de venta.
+    const diaRef = Object.keys(st.porDia).filter(d => d < dia).sort((a, b) => st.porDia[b] - st.porDia[a])[0] || null;
+    const usoRef = diaRef ? st.porDia[diaRef] : 0;
+    const faltaHoy = Math.max(0, usoRef - vendido);
+    let corto = false;
+    if (!ins.manual && actual != null && actual > 0 && faltaHoy > 0 && actual < faltaHoy){
+      corto = true;
+      if (actual < faltaHoy * 0.5) est = "rojo";
+      else if (est === "verde") est = "ambar";
+    }
 
     // Para mañana: lo que se habrá vendido al cierre (+ colchón) menos lo que quede.
     const vendidoDia = vendido + (tasa ? tasa * minCierre : 0);
     const quedaCierre = actual == null ? 0 : Math.max(0, actual - (tasa ? tasa * minCierre : 0));
     const falta = Math.max(0, vendidoDia * (1 + STK_COLCHON) - quedaCierre);
     const llevar = ins.manual ? null : Math.ceil(falta / ins.paq - 0.001);
-    return { ins, actual, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar,
+    return { ins, actual, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar, diaRef, usoRef, corto,
              ini:st.ini, iniT:st.iniT, tope:st.tope, repo:st.repo, venta:st.venta, cort:st.cort, uso:st.uso,
              ajuste:st.ajuste, ajustes:st.ajustes, consDesde:st.cons, iniFijo:!!iniFijo[ins.id],
              ultConteo:st.base && st.base.tipo === "conteo" ? st.base : null,       // lo último que contó el personal
@@ -2706,6 +2720,9 @@ function panelStock(feria, ordenes, dia, nombre){
         "Se acaba ≈ " + horaEn(r.minutos) + " · en " + duracion(r.minutos);
     else if (r.vendido) pron = "Vendido hoy: " + fmtStock(r.ins, r.vendido).v;
     else pron = "Sin ventas todavía";
+    if (r.corto) pron = "El " + diaLargo(r.diaRef) + " se usaron " + fmtStock(r.ins, r.usoRef).v + ": lo que queda no alcanza para un día así. " +
+      (r.ins.paq ? "Trae " + Math.ceil((r.usoRef - r.vendido - r.actual) / r.ins.paq - 0.001) + " " + (Math.ceil((r.usoRef - r.vendido - r.actual) / r.ins.paq - 0.001) === 1 ? r.ins.pn : r.ins.pnp) + " más." : "") +
+      (r.vendido ? " · Vendido hoy: " + fmtStock(r.ins, r.vendido).v : "");
     if (r.ins.salsa && r.est !== "sin") pron += " · estimado: cuenta las bolsas para afinar";
     if (r.ini != null && !r.movHoy && c.diaPrevio && r.iniT < new Date(dia + "T00:00:00-05:00").getTime())
       pron += " · Arrancó con lo que quedó el " + diaLargo(c.diaPrevio);
