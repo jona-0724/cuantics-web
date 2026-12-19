@@ -3245,7 +3245,7 @@ function analitica(ordenes, dia){
   const porProductoDia = Object.values(pd).sort((a, b) => b.unid - a.unid);
 
   const pagos = vacio(), pagosN = vacio();
-  const prod = {}, horas = {}, prodUnid = {};
+  const prod = {}, horas = {}, prodUnid = {}, prodCort = {};
   sel.forEach(o => {
     pagos[o.pago] = (pagos[o.pago] || 0) + o.total;
     pagosN[o.pago] = (pagosN[o.pago] || 0) + 1;
@@ -3260,10 +3260,12 @@ function analitica(ordenes, dia){
         base.produce.forEach(pz => {
           const nom = pz.k.indexOf("opt:") === 0 ? (i.opts[pz.k.slice(4)] || pz.n) : (CARTA.find(x => x.sku === pz.k) || {}).nombre || pz.n;
           prodUnid[nom] = (prodUnid[nom] || 0) + i.qty;
+          if (o.pago === "cortesia") prodCort[nom] = (prodCort[nom] || 0) + i.qty;
         });
       } else {
         const nom = i.nombre + (i.sku === "pancho" && i.opts.tipo ? " " + i.opts.tipo : "");
         prodUnid[nom] = (prodUnid[nom] || 0) + i.qty;
+        if (o.pago === "cortesia") prodCort[nom] = (prodCort[nom] || 0) + i.qty;
       }
     });
   });
@@ -3273,7 +3275,7 @@ function analitica(ordenes, dia){
   return {
     sel, total, n:sel.length, ticket: sel.length ? total / sel.length : 0,
     pagos, pagosN, porDia, porProducto, porProductoDia, horas,
-    produccion: Object.entries(prodUnid).sort((a, b) => b[1] - a[1]),
+    produccion: Object.entries(prodUnid).sort((a, b) => b[1] - a[1]).map(([n, q]) => [n, q, prodCort[n] || 0]),   // [unidad, total, de esas, cortesías]
     unidades,
     anuladas: ordenes.filter(o => o.estado === "anulado" && (dia === "todos" || o.dia === dia)).length,
     pendientes: sel.filter(o => o.estado !== "entregado").length
@@ -3771,11 +3773,16 @@ function panelHoras(a){
 function panelProduccion(a){
   if (!a.produccion.length) return "";
   const max = a.produccion[0][1];
+  const totC = a.produccion.reduce((t, p) => t + p[2], 0);
   return '<div class="panel"><h3>Unidades que salieron de cocina</h3>' +
-    '<div class="ph">Los combos abiertos en sus piezas: esto es lo que realmente se preparó, y la base para reponer insumos.</div>' +
+    '<div class="ph">Los combos abiertos en sus piezas: esto es lo que realmente se preparó, y la base para reponer insumos.' +
+    (totC ? ' <b class="cort">' + totC + (totC === 1 ? " salió como cortesía" : " salieron como cortesías") + "</b> (regaladas): en la barra van rayadas." : "") + "</div>" +
     '<div class="hbars">' + a.produccion.map(p =>
       '<div class="hb"><div class="hl"><span>' + esc(p[0]) + '</span></div><div class="ht"><div class="hf" style="width:' +
-      (p[1] / max * 100) + '%;background:var(--fuego)"></div></div><div class="hv num">' + p[1] + " uds</div></div>").join("") +
+      ((p[1] - p[2]) / max * 100) + '%;background:var(--fuego)"></div>' +
+      (p[2] ? '<div class="hf hc" style="width:' + (p[2] / max * 100) + '%" title="Cortesías"></div>' : "") +
+      '</div><div class="hv num">' + p[1] + " uds" +
+      (p[2] ? '<small><span class="cort">' + p[2] + (p[2] === 1 ? " cortesía" : " cortesías") + "</span></small>" : "") + "</div></div>").join("") +
     "</div></div>";
 }
 
@@ -4531,7 +4538,7 @@ async function exportarExcel(){
     .concat([["Total", "", totU].concat(PAGOS.map(pg => a.pagos[pg.id] || 0)).concat([a.total])]),
     [26, 18, 11, 15, 15, 15, 15, 14], Object.fromEntries(PAGOS.map((_, k) => [k + 3, SOL]).concat([[PAGOS.length + 3, SOL]])));
 
-  hoja("Cocina", [["Unidad preparada", "Cantidad"]].concat(a.produccion.map(x => [x[0], x[1]])), [30, 11]);
+  hoja("Cocina", [["Unidad preparada", "Cantidad", "De esas, cortesías"]].concat(a.produccion.map(x => [x[0], x[1], x[2]])), [30, 11, 18]);
 
   const filas = [["Orden", "Día", "Hora", "Estado", "Medio de pago", "Producto", "Opciones", "Salsas",
                   "Nota del producto", "Cantidad", "Precio unit. (S/)", "Subtotal (S/)", "Total orden (S/)", "Nota del pedido"]];
