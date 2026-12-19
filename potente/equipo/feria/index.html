@@ -370,8 +370,10 @@ select,input[type=text],input[type=date],input[type=number],input[type=password]
   background:var(--panel-2);border:1px solid var(--line-2);border-radius:10px;padding:9px 11px;font-size:15px;min-width:0;
 }
 select:hover{border-color:var(--ink-3)}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:14px}
+@media (max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:880px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi.cort .kv{color:#e27aaa}
 .kpi{padding:15px 16px 14px;border-radius:var(--r);background:var(--panel);border:1px solid var(--line)}
 .kpi.hero{background:linear-gradient(150deg,#33210c,var(--panel) 70%);border-color:#6a4a1c}
 .kpi .kl{font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
@@ -576,8 +578,9 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-dif-g .stk-dif-f{border-top:0}
 .stk-dif-f .q small b{display:inline;font-size:inherit;color:var(--ink)}
 .stk-dif-f .d .dl{display:block;font-family:var(--f-body,inherit);font-size:11.5px;color:var(--ink-3);font-weight:600}
-.ht .hf.hc{background:repeating-linear-gradient(135deg,#8fb3ff 0 5px,#3d5c99 5px 10px)}
-.cort{color:#8fb3ff}
+.ht .hf.hc{background:repeating-linear-gradient(135deg,#e27aaa 0 5px,#8a2f5a 5px 10px)}
+.cort{color:#e27aaa}
+.hcol .hcort{font-size:10.5px;font-weight:700;color:#e27aaa;text-align:center;line-height:1.2}
 .stk-cuenta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 2px}
 .stk-cuenta .c{display:flex;flex-direction:column;font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .stk-cuenta .c em{font-style:normal;font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}
@@ -3228,25 +3231,38 @@ function analitica(ordenes, dia){
   const sel = vivas.filter(o => dia === "todos" || o.dia === dia);
   const vacio = () => Object.fromEntries(PAGOS.map(p => [p.id, 0]));
 
+  // Cortesía: pedido regalado. Suma unidades (sale de cocina y gasta insumos) pero no plata;
+  // su "valor" es lo que habría costado a precio de carta.
+  const esCort = o => o.pago === "cortesia";
+  const valorCarta = o => o.items.reduce((t, i) => t + precioDe(i.sku) * i.qty, 0);
+  const udsDe = o => o.items.reduce((t, i) => t + i.qty, 0);
   const dias = {};
   vivas.forEach(o => {
-    const d = dias[o.dia] || (dias[o.dia] = { dia:o.dia, total:0, n:0, pagos:vacio() });
+    const d = dias[o.dia] || (dias[o.dia] = { dia:o.dia, total:0, n:0, pagos:vacio(), cn:0, cu:0, cv:0 });
     d.total += o.total; d.n++; d.pagos[o.pago] = (d.pagos[o.pago] || 0) + o.total;
+    if (esCort(o)){ d.cn++; d.cu += udsDe(o); d.cv += valorCarta(o); }
   });
   const porDia = Object.values(dias).sort((a, b) => a.dia < b.dia ? -1 : 1);
 
   // matriz producto × día, siempre sobre la feria completa
   const pd = {};
   vivas.forEach(o => o.items.forEach(i => {
-    const f = pd[i.sku] || (pd[i.sku] = { sku:i.sku, nombre:i.nombre, cat:i.cat, unid:0, monto:0, dias:{} });
-    const c = f.dias[o.dia] || (f.dias[o.dia] = { unid:0, monto:0 });
+    const f = pd[i.sku] || (pd[i.sku] = { sku:i.sku, nombre:i.nombre, cat:i.cat, unid:0, monto:0, dias:{}, cort:0 });
+    const c = f.dias[o.dia] || (f.dias[o.dia] = { unid:0, monto:0, cort:0 });
     c.unid += i.qty; c.monto += i.subtotal; f.unid += i.qty; f.monto += i.subtotal;
+    if (esCort(o)){ c.cort += i.qty; f.cort += i.qty; }
   }));
   const porProductoDia = Object.values(pd).sort((a, b) => b.unid - a.unid);
 
   const pagos = vacio(), pagosN = vacio();
-  const prod = {}, horas = {}, prodUnid = {}, prodCort = {};
+  const prod = {}, horas = {}, prodUnid = {}, prodCort = {}, horasC = {};
+  const cort = { n:0, uds:0, valor:0, pend:0 };
   sel.forEach(o => {
+    if (esCort(o)){
+      const h = o.hora != null ? o.hora : hhDe(new Date(o.ts));
+      horasC[h] = (horasC[h] || 0) + 1;
+      cort.n++; cort.uds += udsDe(o); cort.valor += valorCarta(o); if (o.cortEst === "pendiente") cort.pend++;
+    }
     pagos[o.pago] = (pagos[o.pago] || 0) + o.total;
     pagosN[o.pago] = (pagosN[o.pago] || 0) + 1;
     horas[o.hora != null ? o.hora : hhDe(new Date(o.ts))] = (horas[o.hora != null ? o.hora : hhDe(new Date(o.ts))] || 0) + o.total;
@@ -3272,8 +3288,9 @@ function analitica(ordenes, dia){
   const porProducto = Object.values(prod).sort((a, b) => b.monto - a.monto);
   const total = sel.reduce((s, o) => s + o.total, 0);
   const unidades = Object.values(prodUnid).reduce((s, q) => s + q, 0);
+  const nCob = sel.length - cort.n;               // el ticket es de lo cobrado: una cortesía de S/ 0 no lo baja
   return {
-    sel, total, n:sel.length, ticket: sel.length ? total / sel.length : 0,
+    sel, total, n:sel.length, nCob, ticket: nCob ? total / nCob : 0, cort, horasC,
     pagos, pagosN, porDia, porProducto, porProductoDia, horas,
     produccion: Object.entries(prodUnid).sort((a, b) => b[1] - a[1]).map(([n, q]) => [n, q, prodCort[n] || 0]),   // [unidad, total, de esas, cortesías]
     unidades,
@@ -3377,10 +3394,15 @@ function tabResumen(){
   const mejor = a.porProducto[0];
 
   const uds = a.porProducto.reduce((t, p) => t + p.unid, 0);
+  const c = a.cort;
   const kpis = '<div class="kpis">' +
-    kpi("Venta " + etq, soles(a.total), a.n + (a.n === 1 ? " orden" : " órdenes"), true) +
-    kpi("Productos vendidos", uds + " uds", a.n ? (uds / a.n).toFixed(1) + " productos por orden" : "Sin ventas aún") +
-    kpi("Ticket promedio", soles(a.ticket), a.n + (a.n === 1 ? " orden cobrada" : " órdenes cobradas")) +
+    kpi("Venta " + etq, soles(a.total), a.nCob + (a.nCob === 1 ? " orden cobrada" : " órdenes cobradas") +
+      (c.n ? " + " + c.n + (c.n === 1 ? " cortesía" : " cortesías") : ""), true) +
+    kpi("Productos vendidos", uds + " uds", (a.n ? (uds / a.n).toFixed(1) + " productos por orden" : "Sin ventas aún") +
+      (c.uds ? " · " + c.uds + " de cortesía" : "")) +
+    kpi("Ticket promedio", soles(a.ticket), a.nCob + (a.nCob === 1 ? " orden cobrada" : " órdenes cobradas") + (c.n ? " · sin contar cortesías" : "")) +
+    kpi("Cortesías", c.n ? c.n + (c.n === 1 ? " pedido" : " pedidos") : "Ninguna",
+      c.n ? c.uds + " uds · " + soles(c.valor) + " a precio de carta" + (c.pend ? " · " + c.pend + " por aprobar" : "") : "Nada regalado en este rango", false, "cort") +
     kpi("Producto estrella", mejor ? mejor.nombre : "—", mejor ? mejor.unid + " uds · " + soles(mejor.monto) : "Sin ventas aún") +
     "</div>";
 
@@ -3412,8 +3434,8 @@ function panelStand(){
         '<span class="ov num">' + soles(o.total) + "</span></div>").join("") + "</div>" : "") +
     "</div>";
 }
-function kpi(l, v, f, hero){
-  return '<div class="kpi' + (hero ? " hero" : "") + '"><div class="kl">' + esc(l) + '</div><div class="kv">' + esc(v) + '</div><div class="kf">' + esc(f) + "</div></div>";
+function kpi(l, v, f, hero, cls){
+  return '<div class="kpi' + (hero ? " hero" : "") + (cls ? " " + cls : "") + '"><div class="kl">' + esc(l) + '</div><div class="kv">' + esc(v) + '</div><div class="kf">' + esc(f) + "</div></div>";
 }
 function topPago(a){
   const e = PAGOS.map(p => [p, a.pagos[p.id] || 0]).sort((x, y) => y[1] - x[1])[0];
@@ -3436,8 +3458,9 @@ function chartDias(a){
   const cols = d.map(x => {
     const hPx = Math.round(x.total / esc0.max * H);
     const segs = '<span class="seg" style="height:' + hPx + 'px;background:var(--grad)"></span>';
-    const tip = "Total " + soles(x.total) + "||Órdenes:" + x.n + "||" +
-      PAGOS.filter(p => x.pagos[p.id] > 0).map(p => p.corto + ":" + soles(x.pagos[p.id])).join("||");
+    const tip = "Total " + soles(x.total) + "||Órdenes cobradas:" + (x.n - x.cn) + "||" +
+      PAGOS.filter(p => x.pagos[p.id] > 0).map(p => p.corto + ":" + soles(x.pagos[p.id])).join("||") +
+      (x.cn ? "||Cortesías:" + x.cn + " (" + x.cu + " uds, " + soles(x.cv) + " a precio de carta)" : "");
     return '<button class="colw" data-dia="' + (S.diaSel === x.dia ? "todos" : x.dia) + '" title="' +
       (S.diaSel === x.dia ? "Volver a toda la feria" : "Ver solo " + diaLargo(x.dia)) + '"' +
       (S.diaSel !== "todos" && S.diaSel !== x.dia ? ' style="opacity:.42"' : "") + ">" +
@@ -3448,17 +3471,20 @@ function chartDias(a){
     '<span class="gridline' + (f === 0 ? " base" : "") + '" style="bottom:' + Math.round(f * H) + 'px"></span>').join("");
   const yl = [0, .5, 1].map(f =>
     "<span style=\"bottom:" + Math.round(f * H) + 'px">' + solesK(esc0.max * f) + "</span>").join("");
-  const totFeria = d.reduce((t, x) => t + x.total, 0), ordFeria = d.reduce((t, x) => t + x.n, 0);
+  const totFeria = d.reduce((t, x) => t + x.total, 0), ordFeria = d.reduce((t, x) => t + x.n - x.cn, 0);
+  const cortFeria = d.reduce((t, x) => t + x.cn, 0);
   return '<div class="panel"><h3>Venta por día</h3>' +
     '<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px">' +
       '<button class="totfe" data-dia="todos" aria-pressed="' + (S.diaSel === "todos") + '">' +
         '<span class="lbl" style="display:block">Toda la feria · ' + d.length + (d.length === 1 ? " día" : " días") + "</span>" +
         '<b class="num">' + soles(totFeria) + "</b>" +
-        '<span style="color:var(--ink-2);font-size:13px"> · ' + ordFeria + " órdenes</span></button>" +
+        '<span style="color:var(--ink-2);font-size:13px"> · ' + ordFeria + " órdenes cobradas" +
+          (cortFeria ? ' · <span class="cort">' + cortFeria + (cortFeria === 1 ? " cortesía" : " cortesías") + "</span>" : "") + "</span></button>" +
       '<div class="ph" style="margin:0;flex:1;min-width:230px;text-align:right">Toca una columna para ver ese día solo, o <b>Toda la feria</b> para volver al acumulado.</div>' +
     "</div>" +
     '<div class="chart"><div class="yax">' + yl + '</div><div class="plot">' + gl + cols + "</div></div>" +
-    '<div class="xax">' + d.map(x => '<button data-dia="' + (S.diaSel === x.dia ? "todos" : x.dia) + '"><b>' + diaLargo(x.dia) + "</b>" + x.n + " órd.</button>").join("") + "</div></div>";
+    '<div class="xax">' + d.map(x => '<button data-dia="' + (S.diaSel === x.dia ? "todos" : x.dia) + '"><b>' + diaLargo(x.dia) + "</b>" + (x.n - x.cn) + " órd." +
+      (x.cn ? ' <span class="cort">+ ' + x.cn + " cort.</span>" : "") + "</button>").join("") + "</div></div>";
 }
 function escalaBonita(max){
   if (!max) return { max:100 };
@@ -3475,7 +3501,8 @@ function panelPunto0(a){
   const bono = meta * (1 + bonoPct / 100);
   const dP0 = draftP0(f);
   const vendido = a.porDia.reduce((t, d) => t + d.total, 0);
-  const ordenes = a.porDia.reduce((t, d) => t + d.n, 0);
+  const ordenes = a.porDia.reduce((t, d) => t + d.n - d.cn, 0);          // cobradas: el ticket no cuenta lo regalado
+  const cortN = a.porDia.reduce((t, d) => t + d.cn, 0), cortV = a.porDia.reduce((t, d) => t + d.cv, 0);
   const totalDraft = sumaCostos(dP0.costos);
   const bpDraft = Math.max(0, +dP0.bonoPct || 0);
   const filas = dP0.costos.map(c =>
@@ -3539,7 +3566,8 @@ function panelPunto0(a){
       '<span>Vendido <b class="num">' + soles(vendido) + "</b></span>" +
       '<span>Punto 0 <b class="num">' + (meta ? soles(meta) : "—") + "</b></span>" +
       '<span>Punto de bono <b class="num">' + (meta ? soles(bono) : "—") + "</b> <span class=\"mut\">(+" + bonoPct + "%)</span></span>" +
-      '<span>' + ordenes + " órdenes · ticket " + soles(ticket) + "</span>" +
+      '<span>' + ordenes + " órdenes cobradas · ticket " + soles(ticket) + "</span>" +
+      (cortN ? '<span class="cort">' + cortN + (cortN === 1 ? " cortesía" : " cortesías") + " · " + soles(cortV) + " regalado a precio de carta</span>" : "") +
     "</div>" + editor + "</div>";
 }
 
@@ -3588,7 +3616,8 @@ function panelProductoDia(a){
   if (S.diaSel !== "todos" || a.porDia.length < 2) return "";
   const dias = a.porDia.map(d => d.dia);
   const modo = S.matrizModo === "monto" ? "monto" : "unid";
-  const val = c => !c ? '<span class="mut">—</span>' : (modo === "unid" ? c.unid : soles(c.monto));
+  const cc = n => n && modo === "unid" ? ' <small class="cort">(' + n + " cort.)</small>" : "";
+  const val = c => !c ? '<span class="mut">—</span>' : (modo === "unid" ? c.unid + cc(c.cort) : soles(c.monto));
   const porCat = {};
   a.porProductoDia.forEach(p => { (porCat[p.cat] || (porCat[p.cat] = [])).push(p); });
   let filas = "";
@@ -3598,15 +3627,17 @@ function panelProductoDia(a){
     porCat[c].forEach(p => {
       filas += "<tr><td>" + esc(p.nombre) + "</td>" +
         dias.map(d => '<td class="n">' + val(p.dias[d]) + "</td>").join("") +
-        '<td class="n"><b>' + (modo === "unid" ? p.unid : soles(p.monto)) + "</b></td></tr>";
+        '<td class="n"><b>' + (modo === "unid" ? p.unid : soles(p.monto)) + "</b>" + cc(p.cort) + "</td></tr>";
     });
   });
   const totCol = d => a.porProductoDia.reduce((t, p) => t + (p.dias[d] ? p.dias[d][modo] : 0), 0);
-  filas += '<tr class="tot"><td>Total</td>' + dias.map(d => '<td class="n">' + (modo === "unid" ? totCol(d) : soles(totCol(d))) + "</td>").join("") +
-    '<td class="n">' + (modo === "unid" ? a.porProductoDia.reduce((t, p) => t + p.unid, 0) : soles(a.porProductoDia.reduce((t, p) => t + p.monto, 0))) + "</td></tr>";
+  const totColC = d => a.porProductoDia.reduce((t, p) => t + (p.dias[d] ? p.dias[d].cort : 0), 0);
+  filas += '<tr class="tot"><td>Total</td>' + dias.map(d => '<td class="n">' + (modo === "unid" ? totCol(d) + cc(totColC(d)) : soles(totCol(d))) + "</td>").join("") +
+    '<td class="n">' + (modo === "unid" ? a.porProductoDia.reduce((t, p) => t + p.unid, 0) + cc(a.porProductoDia.reduce((t, p) => t + p.cort, 0))
+      : soles(a.porProductoDia.reduce((t, p) => t + p.monto, 0))) + "</td></tr>";
   return '<div class="panel"><h3>Qué se vendió cada día</h3>' +
     '<div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px">' +
-      '<div class="ph" style="margin:0;flex:1;min-width:220px">Producto por producto, día por día. Sirve para ver qué se movió el viernes y qué cambió el sábado antes de decidir la reposición.</div>' +
+      '<div class="ph" style="margin:0;flex:1;min-width:220px">Producto por producto, día por día. Sirve para ver qué se movió el viernes y qué cambió el sábado antes de decidir la reposición. Entre paréntesis, cuántas de esas unidades fueron cortesía.</div>' +
       '<div class="cats" style="position:static;padding:0;background:none;flex:none">' +
         '<button class="cat" data-matriz="unid" aria-pressed="' + (modo === "unid") + '">Unidades</button>' +
         '<button class="cat" data-matriz="monto" aria-pressed="' + (modo === "monto") + '">Venta</button>' +
@@ -3617,19 +3648,23 @@ function panelProductoDia(a){
 
 function panelPagos(a){
   const max = Math.max.apply(null, PAGOS.map(p => a.pagos[p.id] || 0).concat([1]));
+  // La cortesía no trae plata: su barra muestra lo regalado a precio de carta, rayada.
   const bars = PAGOS.map(p => {
     const v = a.pagos[p.id] || 0, n = a.pagosN[p.id] || 0;
+    if (p.id === "cortesia") return '<div class="hb"><div class="hl"><span class="sw" style="background:' + p.color + '"></span><span>' + esc(p.nombre) + "</span></div>" +
+      '<div class="ht"><div class="hf hc" style="width:' + Math.min(100, a.cort.valor / max * 100) + '%"></div></div>' +
+      '<div class="hv num">' + n + (n === 1 ? " pedido" : " pedidos") + '<small class="cort">' + soles(a.cort.valor) + " regalado</small></div></div>";
     return '<div class="hb"><div class="hl"><span class="sw" style="background:' + p.color + '"></span><span>' + esc(p.nombre) + "</span></div>" +
       '<div class="ht"><div class="hf" style="width:' + (v / max * 100) + "%;background:" + p.color + '"></div></div>' +
       '<div class="hv num">' + soles(v) + "<small>" + (a.total ? Math.round(v / a.total * 100) : 0) + "%</small></div></div>";
   }).join("");
   const filas = PAGOS.map(p => {
-    const v = a.pagos[p.id] || 0, n = a.pagosN[p.id] || 0;
+    const v = a.pagos[p.id] || 0, n = a.pagosN[p.id] || 0, co = p.id === "cortesia";
     return "<tr><td><span class=\"pill\"><span class=\"sw\" style=\"background:" + p.color + '"></span>' + esc(p.nombre) + "</span></td>" +
-      '<td class="n">' + soles(v) + "</td>" +
-      '<td class="n">' + (a.total ? (v / a.total * 100).toFixed(1) : "0.0") + "%</td>" +
-      '<td class="n">' + n + "</td>" +
-      '<td class="n">' + (n ? soles(v / n) : "—") + "</td></tr>";
+      '<td class="n">' + soles(v) + (co && a.cort.valor ? ' <small class="cort">(' + soles(a.cort.valor) + " a precio de carta)</small>" : "") + "</td>" +
+      '<td class="n">' + (co ? '<span class="mut">—</span>' : (a.total ? (v / a.total * 100).toFixed(1) : "0.0") + "%") + "</td>" +
+      '<td class="n">' + n + (co && a.cort.pend ? ' <small class="mut">(' + a.cort.pend + " por aprobar)</small>" : "") + "</td>" +
+      '<td class="n">' + (n && !co ? soles(v / n) : "—") + "</td></tr>";
   }).join("");
   return '<div class="panel"><h3>Medios de pago</h3><div class="ph">' +
     (a.total ? "Manda <b>" + esc(topPago(a)) + "</b> con el " + pctPago(a).split(" de la venta")[0] + " de la venta. " : "") +
@@ -3637,7 +3672,8 @@ function panelPagos(a){
     '<div class="hbars">' + bars + "</div>" +
     '<div class="tblwrap" style="margin-top:18px"><table><thead><tr><th>Medio de pago</th><th>Monto</th><th>Participación</th><th>Órdenes</th><th>Ticket prom.</th></tr></thead><tbody>' +
     filas + '<tr class="tot"><td>Total</td><td class="n">' + soles(a.total) + '</td><td class="n">100%</td><td class="n">' + a.n +
-    '</td><td class="n">' + (a.n ? soles(a.total / a.n) : "—") + "</td></tr></tbody></table></div></div>";
+    '</td><td class="n">' + (a.nCob ? soles(a.ticket) : "—") + "</td></tr></tbody></table></div>" +
+    (a.cort.n ? '<div class="ph" style="margin:10px 0 0">El ticket promedio total es solo de lo cobrado: las cortesías van aparte, con lo que habrían costado a precio de carta.</div>' : "") + "</div>";
 }
 
 function panelMatriz(a){
@@ -3650,16 +3686,18 @@ function panelMatriz(a){
     filas += '<tr class="grp"><td colspan="' + (PAGOS.length + 3) + '">' + esc(c) + "</td></tr>";
     porCat[c].forEach(p => {
       filas += "<tr><td>" + esc(p.nombre) + '</td><td class="n">' + p.unid + "</td>" +
-        PAGOS.map(pg => '<td class="n">' + (p.pagos[pg.id] ? soles(p.pagos[pg.id]) : '<span class="mut">—</span>') + "</td>").join("") +
+        PAGOS.map(pg => '<td class="n">' + (pg.id === "cortesia"
+          ? (p.cort ? '<span class="cort">' + p.cort + " uds</span>" : '<span class="mut">—</span>')
+          : (p.pagos[pg.id] ? soles(p.pagos[pg.id]) : '<span class="mut">—</span>')) + "</td>").join("") +
         '<td class="n"><b>' + soles(p.monto) + "</b></td></tr>";
     });
   });
   const totU = a.porProducto.reduce((s, p) => s + p.unid, 0);
   filas += '<tr class="tot"><td>Total</td><td class="n">' + totU + "</td>" +
-    PAGOS.map(pg => '<td class="n">' + soles(a.pagos[pg.id] || 0) + "</td>").join("") +
+    PAGOS.map(pg => '<td class="n">' + (pg.id === "cortesia" ? '<span class="cort">' + a.cort.uds + " uds</span>" : soles(a.pagos[pg.id] || 0)) + "</td>").join("") +
     '<td class="n">' + soles(a.total) + "</td></tr>";
   return '<div class="panel"><h3>Producto × medio de pago</h3><div class="ph">Cuánto entró por cada producto de la carta y con qué se pagó. ' +
-    "El Combo Potente se cuenta como un solo producto de S/ " + precioDe("combo").toFixed(2) + ".</div>" +
+    "El Combo Potente se cuenta como un solo producto de S/ " + precioDe("combo").toFixed(2) + ". En la columna Cortesía van las unidades regaladas (no traen plata).</div>" +
     '<div class="tblwrap"><table><thead><tr><th>Producto</th><th>Uds.</th>' +
     PAGOS.map(p => "<th>" + esc(p.corto) + "</th>").join("") + "<th>Total</th></tr></thead><tbody>" + filas + "</tbody></table></div></div>";
 }
@@ -3677,10 +3715,10 @@ function panelCalor(){
     const h = hhDe(new Date(o.ts));
     if (dias.indexOf(o.dia) < 0) dias.push(o.dia);
     const k = o.dia + "|" + h;
-    const c = celdas[k] || (celdas[k] = { n:0, s:0 });
-    c.n++; c.s += +o.total || 0;
-    const t = porHora[h] || (porHora[h] = { n:0, s:0 });
-    t.n++; t.s += +o.total || 0;
+    const c = celdas[k] || (celdas[k] = { n:0, s:0, c:0 });
+    c.n++; c.s += +o.total || 0; if (o.pago === "cortesia") c.c++;
+    const t = porHora[h] || (porHora[h] = { n:0, s:0, c:0 });
+    t.n++; t.s += +o.total || 0; if (o.pago === "cortesia") t.c++;
   });
   dias.sort();
   const hsCon = Object.keys(porHora).map(Number);
@@ -3726,7 +3764,8 @@ function panelCalor(){
       if (typeof h !== "number") return hueco(h);
       const c = celdas[d + "|" + h]; const v = c ? val(c) : 0; tot += v;
       return '<div class="cz' + (v ? (v / max > .8 ? " alto" : "") : " v0") + (d + "|" + h === pico ? " pico" : "") + '" style="' + color(v, max) +
-        '" data-tip="' + esc(diaLargo(d) + " · " + h + ":00–" + (h + 1) + ":00||Pedidos:" + (c ? c.n : 0) + "||Venta:" + soles(c ? c.s : 0)) + '">' + (v ? fmtCorto(v) : "·") + "</div>";
+        '" data-tip="' + esc(diaLargo(d) + " · " + h + ":00–" + (h + 1) + ":00||Pedidos:" + (c ? c.n : 0) + "||Venta:" + soles(c ? c.s : 0) +
+          (c && c.c ? "||De esos, cortesías:" + c.c : "")) + '">' + (v ? fmtCorto(v) : "·") + "</div>";
     }).join("") + '<div class="ct">' + fmt(tot) + "</div>";
   });
   if (dias.length > 1){
@@ -3734,7 +3773,8 @@ function panelCalor(){
       if (typeof h !== "number") return hueco(h);
       const c = porHora[h]; const v = c ? val(c) : 0;
       return '<div class="cz' + (v ? (v / maxTot > .8 ? " alto" : "") : " v0") + '" style="' + color(v, maxTot) +
-        '" data-tip="' + esc("Todos los días · " + h + ":00–" + (h + 1) + ":00||Pedidos:" + (c ? c.n : 0) + "||Venta:" + soles(c ? c.s : 0)) + '">' + (v ? fmtCorto(v) : "·") + "</div>";
+        '" data-tip="' + esc("Todos los días · " + h + ":00–" + (h + 1) + ":00||Pedidos:" + (c ? c.n : 0) + "||Venta:" + soles(c ? c.s : 0) +
+          (c && c.c ? "||De esos, cortesías:" + c.c : "")) + '">' + (v ? fmtCorto(v) : "·") + "</div>";
     }).join("") + '<div class="ct" style="color:var(--ink);font-weight:700">' + fmt(met === "s" ? sTot : nTot) + "</div>";
   }
   g += "</div>";
@@ -3746,7 +3786,8 @@ function panelCalor(){
     "</div>";
   return '<div class="panel"><h3>¿Cuándo llegan los pedidos?</h3>' +
     '<div class="ph">Cada fila es un día de la feria y cada columna una hora. Más encendido = más ' + (met === "s" ? "venta" : "pedidos") +
-    ". Sirve para poner más gente y tener todo listo antes del pico.</div>" +
+    ". Sirve para poner más gente y tener todo listo antes del pico." +
+    (vivas.some(o => o.pago === "cortesia") ? " Los pedidos incluyen las cortesías (también se preparan); pasa el mouse por una hora para ver cuántas fueron." : "") + "</div>" +
     '<div class="calor-top">' + ins +
       '<div class="calor-met" role="group" aria-label="Medir por">' +
         '<button data-calor="n" aria-pressed="' + (met === "n") + '">Pedidos</button>' +
@@ -3760,13 +3801,16 @@ function panelHoras(a){
   const max = Math.max.apply(null, hs.map(h => a.horas[h] || 0).concat([1]));
   const pico = hs.reduce((b, h) => (a.horas[h] || 0) > (a.horas[b] || 0) ? h : b, hs[0]);
   const cols = hs.map(h => {
-    const v = a.horas[h] || 0;
-    return '<div class="hcol' + (v && h === pico ? " peak" : "") + '" data-tip="' + esc(h + ":00 – " + (h + 1) + ":00||Venta:" + soles(v)) + '">' +
+    const v = a.horas[h] || 0, nc = a.horasC[h] || 0;
+    return '<div class="hcol' + (v && h === pico ? " peak" : "") + (nc ? " concort" : "") + '" data-tip="' +
+      esc(h + ":00 – " + (h + 1) + ":00||Venta:" + soles(v) + (nc ? "||Cortesías:" + nc + (nc === 1 ? " pedido" : " pedidos") : "")) + '">' +
       '<div class="hbar" style="height:' + Math.max(v ? 3 : 0, Math.round(v / max * 96)) + 'px"></div>' +
+      (nc ? '<div class="hcort" title="Cortesías">' + nc + "</div>" : "") +
       '<div class="hlab">' + h + "</div></div>";
   }).join("");
   return '<div class="panel"><h3>Venta por hora</h3><div class="ph">' +
     (a.horas[pico] ? "Hora pico: <b style=\"color:var(--brasa)\">" + pico + ":00</b> con " + soles(a.horas[pico]) + ". Útil para decidir turnos y reposición." : "Sin ventas registradas.") +
+    (a.cort.n ? ' El número rosado debajo de una hora son las <span class="cort">cortesías</span> de esa hora (no suman plata).' : "") +
     '</div><div class="hours">' + cols + "</div></div>";
 }
 
@@ -3877,13 +3921,15 @@ function tabOrdenes(){
   const lista = S.ordSel.filter(o => S.diaSel === "todos" || o.dia === S.diaSel).slice().sort((x, y) => y.num - x.num);
   return barraDia() +
     '<div class="panel"><h3>Órdenes</h3><div class="ph">' + lista.length + " órdenes · " + soles(a.total) +
-    " cobrados" + (a.anuladas ? " · " + a.anuladas + " anuladas" : "") + "</div>" +
+    " cobrados" + (a.cort.n ? ' · <span class="cort">' + a.cort.n + (a.cort.n === 1 ? " cortesía" : " cortesías") + " (" + soles(a.cort.valor) + " a precio de carta)</span>" : "") +
+    (a.anuladas ? " · " + a.anuladas + " anuladas" : "") + "</div>" +
     (lista.length ? lista.map(o =>
       '<div class="ordrow' + (o.estado === "anulado" ? " anulada" : "") + '">' +
         '<span class="on num">#' + o.num + "</span>" +
         '<span class="oi"><b>' + esc(o.items.map(i => i.qty + "× " + i.nombre + (i.detalle ? " (" + i.detalle + ")" : "")).join(", ")) + "</b>" +
           diaLargo(o.dia) + " " + horaDe(new Date(o.ts)) + " · " + esc(ESTADOS[o.estado] || o.estado) + "</span>" +
-        '<span class="pill"><span class="sw" style="background:' + pagoDe(o.pago).color + '"></span>' + esc(pagoDe(o.pago).corto) + "</span>" +
+        '<span class="pill"><span class="sw" style="background:' + pagoDe(o.pago).color + '"></span>' + esc(pagoDe(o.pago).corto) +
+          (o.pago === "cortesia" ? " · " + ({ pendiente:"por aprobar", aprobada:"aprobada", rechazada:"rechazada" }[o.cortEst] || "") : "") + "</span>" +
         '<span class="ov num">' + soles(o.total) + "</span>" +
         (o.estado === "anulado" ? '<button class="btn ghost sm" data-anular="' + o.id + '|no">Restaurar</button>'
                                 : '<button class="btn ghost sm" data-anular="' + o.id + '|si">Anular</button>') +
@@ -3967,7 +4013,7 @@ function pintarModal(){
     html = "<h3>Descargar</h3><div class=\"sh-sub\">Pestaña <b>" + pest + "</b> · <b>" + esc(etq) + "</b>.</div>" +
       '<button class="role" data-bajar="xlsx" style="width:100%;min-height:0;margin-bottom:10px">' +
         '<span class="rn" style="font-size:19px">Excel (.xlsx)</span>' +
-        '<span class="rd">Todo el libro, mires la pestaña que mires: resumen, productos, día por día, hora, medios de pago, tiempos de cocina y el detalle de cada orden. Números de verdad, listos para sumar y graficar.</span></button>' +
+        '<span class="rd">Todo el libro, mires la pestaña que mires: resumen, productos, día por día, hora, medios de pago, cortesías (una hoja con cada una), tiempos de cocina y el detalle de cada orden. Números de verdad, listos para sumar y graficar.</span></button>' +
       '<button class="role" data-bajar="html" style="width:100%;min-height:0;margin-bottom:10px">' +
         '<span class="rn" style="font-size:19px">Reporte visual (.html)</span>' +
         '<span class="rd">Solo la pestaña <b>' + pest + '</b> tal como la ves, con sus gráficos y tablas. Se abre en el navegador y desde ahí la imprimes o la guardas como PDF.</span></button>' +
@@ -4494,8 +4540,13 @@ async function exportarExcel(){
     [],
     ["Venta total (S/)", a.total],
     ["Órdenes", a.n],
-    ["Ticket promedio (S/)", Math.round(a.ticket * 100) / 100],
+    ["Órdenes cobradas", a.nCob],
+    ["Ticket promedio (S/) — solo cobradas", Math.round(a.ticket * 100) / 100],
     ["Unidades vendidas", a.porProducto.reduce((t, p) => t + p.unid, 0)],
+    ["Cortesías (pedidos)", a.cort.n],
+    ["Cortesías (unidades)", a.cort.uds],
+    ["Cortesías a precio de carta (S/)", Math.round(a.cort.valor * 100) / 100],
+    ["Cortesías por aprobar", a.cort.pend],
     ["Producto estrella", a.porProducto.length ? a.porProducto[0].nombre : ""],
     ["Órdenes anuladas", a.anuladas],
     [],
@@ -4504,11 +4555,11 @@ async function exportarExcel(){
     ["Vendido en toda la feria (S/)", a.porDia.reduce((t, d) => t + d.total, 0)],
     ["Sobre / bajo el punto 0 (S/)", a.porDia.reduce((t, d) => t + d.total, 0) - ((f && +f.punto0) || 0)],
     [],
-    ["Medio de pago", "Monto (S/)", "Participación", "Órdenes", "Ticket prom. (S/)"]
+    ["Medio de pago", "Monto (S/)", "Participación", "Órdenes", "Ticket prom. (S/)", "A precio de carta (S/)"]
   ].concat(PAGOS.map(p => {
-    const v = a.pagos[p.id] || 0, n = a.pagosN[p.id] || 0;
-    return [p.nombre, v, a.total ? v / a.total : 0, n, n ? Math.round(v / n * 100) / 100 : 0];
-  })).concat([["Total", a.total, 1, a.n, a.n ? Math.round(a.total / a.n * 100) / 100 : 0]]), [26, 16, 14, 10, 18], { 1:SOL, 2:PCT, 4:SOL });
+    const v = a.pagos[p.id] || 0, n = a.pagosN[p.id] || 0, co = p.id === "cortesia";
+    return [p.nombre, v, a.total && !co ? v / a.total : 0, n, n && !co ? Math.round(v / n * 100) / 100 : 0, co ? Math.round(a.cort.valor * 100) / 100 : ""];
+  })).concat([["Total", a.total, 1, a.n, Math.round(a.ticket * 100) / 100, ""]]), [34, 16, 14, 10, 18, 20], { 1:SOL, 2:PCT, 4:SOL, 5:SOL });
 
   const totU = a.porProducto.reduce((t, p) => t + p.unid, 0);
   hoja("Productos", [["Producto", "Categoría", "Unidades", "Cortesías", "% de unidades", "Venta (S/)", "% de la venta"]]
@@ -4519,26 +4570,37 @@ async function exportarExcel(){
 
   const matriz = (modo, titulo) => hoja(titulo,
     [["Producto", "Categoría"].concat(dias.map(diaLargo)).concat(["Total"])]
-      .concat(a.porProductoDia.map(p => [p.nombre, p.cat]
+      .concat(a.porProductoDia.filter(p => modo !== "cort" || p.cort).map(p => [p.nombre, p.cat]
         .concat(dias.map(d => p.dias[d] ? p.dias[d][modo] : 0))
-        .concat([p[modo === "unid" ? "unid" : "monto"]])))
+        .concat([p[modo]])))
       .concat([["Total", ""].concat(dias.map(d =>
         a.porProductoDia.reduce((t, p) => t + (p.dias[d] ? p.dias[d][modo] : 0), 0)))
-        .concat([a.porProductoDia.reduce((t, p) => t + (modo === "unid" ? p.unid : p.monto), 0)])]),
+        .concat([a.porProductoDia.reduce((t, p) => t + p[modo], 0)])]),
     [26, 18].concat(dias.map(() => 13)).concat([13]),
     modo === "monto" ? Object.fromEntries(dias.map((_, k) => [k + 2, SOL]).concat([[dias.length + 2, SOL]])) : null);
   matriz("unid", "Unidades por día");
+  matriz("cort", "Cortesías por día");
   matriz("monto", "Venta por día");
 
   const hs = []; for (let h = 9; h <= 23; h++) hs.push(h);
-  hoja("Por hora", [["Hora", "Venta (S/)"]].concat(hs.map(h => [h + ":00", a.horas[h] || 0])), [10, 13], { 1:SOL });
+  hoja("Por hora", [["Hora", "Venta (S/)", "Cortesías (pedidos)"]].concat(hs.map(h => [h + ":00", a.horas[h] || 0, a.horasC[h] || 0])), [10, 13, 18], { 1:SOL });
 
-  hoja("Producto x pago", [["Producto", "Categoría", "Unidades"].concat(PAGOS.map(p => p.nombre + " (S/)")).concat(["Total (S/)"])]
-    .concat(a.porProducto.map(p => [p.nombre, p.cat, p.unid].concat(PAGOS.map(pg => p.pagos[pg.id] || 0)).concat([p.monto])))
-    .concat([["Total", "", totU].concat(PAGOS.map(pg => a.pagos[pg.id] || 0)).concat([a.total])]),
-    [26, 18, 11, 15, 15, 15, 15, 14], Object.fromEntries(PAGOS.map((_, k) => [k + 3, SOL]).concat([[PAGOS.length + 3, SOL]])));
+  const pagCob = PAGOS.filter(p => p.id !== "cortesia");
+  hoja("Producto x pago", [["Producto", "Categoría", "Unidades"].concat(pagCob.map(p => p.nombre + " (S/)")).concat(["Total (S/)", "Cortesías (uds)"])]
+    .concat(a.porProducto.map(p => [p.nombre, p.cat, p.unid].concat(pagCob.map(pg => p.pagos[pg.id] || 0)).concat([p.monto, p.cort || 0])))
+    .concat([["Total", "", totU].concat(pagCob.map(pg => a.pagos[pg.id] || 0)).concat([a.total, a.cort.uds])]),
+    [26, 18, 11, 15, 15, 15, 15, 14, 15], Object.fromEntries(pagCob.map((_, k) => [k + 3, SOL]).concat([[pagCob.length + 3, SOL]])));
 
   hoja("Cocina", [["Unidad preparada", "Cantidad", "De esas, cortesías"]].concat(a.produccion.map(x => [x[0], x[1], x[2]])), [30, 11, 18]);
+
+  // Una fila por cortesía: qué se regaló, a quién, por qué y si se aprobó.
+  hoja("Cortesías", [["Orden", "Día", "Hora", "Para", "Qué se regaló", "Motivo", "Aprobación", "Revisó", "Unidades", "A precio de carta (S/)"]]
+    .concat(a.sel.filter(o => o.pago === "cortesia").slice().sort((x, y) => x.num - y.num).map(o => [o.num, o.dia, horaDe(new Date(o.ts)),
+      o.cliente || "", o.items.map(i => i.qty + "x " + i.nombre + (i.detalle ? " (" + i.detalle + ")" : "")).join(", "), o.nota || "",
+      ({ pendiente:"Por aprobar", aprobada:"Aprobada", rechazada:"Rechazada" })[o.cortEst] || "", o.cortPor || "",
+      o.items.reduce((t, i) => t + i.qty, 0), o.items.reduce((t, i) => t + precioDe(i.sku) * i.qty, 0)]))
+    .concat([["Total", "", "", "", "", "", "", "", a.cort.uds, a.cort.valor]]),
+    [8, 12, 8, 18, 40, 30, 13, 16, 10, 20], { 9:SOL });
 
   const filas = [["Orden", "Día", "Hora", "Estado", "Medio de pago", "Producto", "Opciones", "Salsas",
                   "Nota del producto", "Cantidad", "Precio unit. (S/)", "Subtotal (S/)", "Total orden (S/)", "Nota del pedido"]];
