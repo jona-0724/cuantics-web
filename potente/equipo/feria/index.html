@@ -549,6 +549,11 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-f{display:flex;flex-direction:column;align-items:center;gap:3px}
 .stk-f input{width:84px;height:44px;text-align:center;font-size:18px;font-weight:700;border-radius:11px}
 .stk-f span{font-size:11px;color:var(--ink-3);max-width:92px;text-align:center;line-height:1.15}
+.stk-fh input{width:200px;font-size:14px;font-weight:600}
+.stk-form .stk-ins{flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:640px){.stk-form .inv-row{flex-wrap:wrap}.stk-form .inv-n{flex-basis:100%}.stk-form .stk-ins{width:100%;justify-content:flex-start}.stk-fh{flex-basis:100%}.stk-fh input{width:100%;max-width:none}.stk-fh span{max-width:none}}
+.stk-fh span{max-width:200px}
+.stk-guia{display:block;margin-top:4px;font-size:11.5px;color:var(--ink-3)}
 .stk-chips{display:flex;flex-wrap:wrap;gap:7px}
 .stk-chips .opt{padding:9px 12px;font-size:14px}
 .stk-fbar{display:flex;gap:10px;margin-top:14px}
@@ -2980,7 +2985,8 @@ function formStock(c){
                       "Lo que se cuenta por unidad tiene que cuadrar exacto; si falta algo, pon el motivo. Si fue comida del equipo o algo regalado, " +
                       "lo correcto es registrarlo en caja como cortesía. Lo que dejes vacío no cambia."
                     : "Pon lo que se trajo a la feria. Esa es la barra llena: desde ahí, cada venta lo va descontando sola.",
-                  repo:"Pon solo lo que llegó: se suma a lo que ya hay y a la barra.",
+                  repo:"Pon solo lo que llegó: se suma a lo que ya hay y a la barra." + (esAdmin()
+                    ? " Si llegó antes y se olvidó anotarlo, pon al costado cuándo llegó de verdad: así el conteo que se hizo después vuelve a cuadrar solo." : ""),
                   uso:"Para lo que sale del stock sin venderse ni regalarse a un cliente: un vaso para las propinas, comida del equipo, algo que se cayó. " +
                     "Pon cuánto y por qué: se descuenta del stock y queda anotado, así el próximo conteo cuadra.",
                   inicial:"Con cuánto arrancó la feria. Reemplaza la primera carga y es la barra llena; lo de ahora se recalcula desde ahí " +
@@ -3003,8 +3009,15 @@ function formStock(c){
         : ins.cuenta === "L" ? campo("k", "0", "litros")
         : ins.cuenta === "u" ? campo("k", "0", ins.uso)
         : campo("k", "0", ins.pnp + " (0.5 = media)");
-      return '<div class="inv-row' + (n === 0 ? " pri" : "") + '"><div class="inv-n"><b>' + esc(ins.n) + "</b><span>" + esc(ins.pdesc) + " · " + esc(hay) + "</span></div>" +
-        '<div class="stk-ins">' + ins2 + "</div></div>" +
+      // El administrador puede anotar, insumo por insumo, cuándo llegó de verdad algo que se olvidó registrar.
+      const conHora = (F.modo === "repo" || F.modo === "uso") && esAdmin();
+      const u = r && r.ultConteo;
+      const hora = conHora ? '<label class="stk-f stk-fh"><input type="datetime-local" data-stkcuando="' + ins.id + '" max="' + aLocal(new Date()) + '"' +
+        ' value="' + esc((F.cuandoIns || {})[ins.id] || "") + '"><span>' + (F.modo === "repo" ? "¿Cuándo llegó?" : "¿Cuándo se usó?") + " Vacío = ahora</span></label>" : "";
+      const guia = conHora && u ? '<span class="stk-guia">Último conteo: ' + (diaDe(new Date(u.t)) !== diaDe(new Date()) ? diaLargo(diaDe(new Date(u.t))) + " " : "") +
+        horaDe(new Date(u.t)) + " (" + esc((u.quien || "").split(" ")[0]) + "). Si llegó antes de ese conteo, pon una hora anterior.</span>" : "";
+      return '<div class="inv-row' + (n === 0 ? " pri" : "") + '"><div class="inv-n"><b>' + esc(ins.n) + "</b><span>" + esc(ins.pdesc) + " · " + esc(hay) + "</span>" + guia + "</div>" +
+        '<div class="stk-ins">' + ins2 + hora + "</div></div>" +
         (F.modo === "conteo" ? '<div class="stk-difbox" data-difbox="' + ins.id + '">' + difBox(ins, c) + "</div>" : "");
     }).join("");
   }
@@ -3013,12 +3026,6 @@ function formStock(c){
     STK_USOS.map(m => '<button class="opt" data-stkuso="' + esc(m) + '" aria-pressed="' + (F.umot === m) + '">' + esc(m) + "</button>").join("") + "</div>" +
     '<input id="stkUsoTxt" type="text" maxlength="200" placeholder="' + (F.umot === "Otro" ? "Obligatorio: cuenta para qué se usó" : "Detalle (opcional): ej. 1 vaso con sticker de propinas") +
     '" value="' + esc(F.utxt || "") + '"></div>';
-  // El administrador puede anotar algo que se olvidó, con la hora en que pasó de verdad.
-  if ((F.modo === "repo" || F.modo === "uso") && esAdmin())
-    cuerpo += '<div class="stk-cuando"><label><span class="lbl">¿Cuándo pasó?</span>' +
-      '<input id="stkCuando" type="datetime-local" max="' + aLocal(new Date()) + '" value="' + esc(F.cuando || "") + '"></label>' +
-      '<span class="ph">Déjalo vacío si es ahora. Si se olvidó anotarlo, pon el día y la hora en que pasó de verdad: ' +
-      "el conteo que se hizo después vuelve a cuadrar solo.</span></div>";
   return '<div class="panel stk-form"><h3>' + esc(titulo) + '</h3><div class="ph">' + ayuda + "</div>" + cuerpo +
     '<div class="stk-fbar"><button class="btn ghost" data-stkform="">Cancelar</button>' +
     '<button class="btn primary" id="stkGuardar"' + (F.enviando ? " disabled" : "") + ">" +
@@ -3109,11 +3116,15 @@ async function guardarStock(){
       const nota = F.umot === "Otro" ? "Otro: " + tx : F.umot + (tx ? ": " + tx : "");
       movs.forEach(m => { m.nota = nota; });
     }
-    if ((F.modo === "repo" || F.modo === "uso") && F.cuando){
-      const t = new Date(F.cuando);
-      if (isNaN(t)) return toast("La hora no se entiende.");
-      if (t.getTime() > Date.now() + 120000) return toast("La hora no puede ser en el futuro.");
-      movs.forEach(m => { m.cuando = t.toISOString(); });
+    if (F.modo === "repo" || F.modo === "uso"){
+      for (const m of movs){
+        const v = (F.cuandoIns || {})[m.insumo];
+        if (!v) continue;
+        const t = new Date(v);
+        if (isNaN(t)) return toast("La hora de " + insumo(m.insumo).n.toLowerCase() + " no se entiende.");
+        if (t.getTime() > Date.now() + 120000) return toast("La hora de " + insumo(m.insumo).n.toLowerCase() + " no puede ser en el futuro.");
+        m.cuando = t.toISOString();
+      }
     }
   }
   F.enviando = true; render();
@@ -3124,7 +3135,7 @@ async function guardarStock(){
     else toast("No se pudo guardar: " + error.message);
     return render();
   }
-  toast(F.modo === "aviso" ? "Aviso enviado." : F.modo === "repo" ? (F.cuando ? "Reposición anotada con su hora." : "Reposición sumada.")
+  toast(F.modo === "aviso" ? "Aviso enviado." : F.modo === "repo" ? (Object.keys(F.cuandoIns || {}).some(k => F.cuandoIns[k]) ? "Reposición anotada con su hora." : "Reposición sumada.")
     : F.modo === "uso" ? "Descontado del stock." : F.modo === "inicial" ? "Inicial guardado." : "Stock actualizado.");
   S.stkForm = null;
   await cargarStock(F.feria, true);
@@ -4576,7 +4587,8 @@ document.addEventListener("input", ev => {
   if (motStk){ S.stkForm.motx[motStk] = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.stkForm && ev.target.id === "stkNota"){ S.stkForm.nota = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.stkForm && ev.target.id === "stkUsoTxt"){ S.stkForm.utxt = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
-  if (S.stkForm && ev.target.id === "stkCuando"){ S.stkForm.cuando = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
+  const cuandoStk = S.stkForm && ev.target.getAttribute && ev.target.getAttribute("data-stkcuando");
+  if (cuandoStk){ (S.stkForm.cuandoIns = S.stkForm.cuandoIns || {})[cuandoStk] = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.inv && ev.target.id === "invNota"){ S.inv.nota = ev.target.value; invTocar(); invPintarEstado(); }
 });
 
