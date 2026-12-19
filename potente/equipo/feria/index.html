@@ -576,6 +576,8 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-dif-g .stk-dif-f{border-top:0}
 .stk-dif-f .q small b{display:inline;font-size:inherit;color:var(--ink)}
 .stk-dif-f .d .dl{display:block;font-family:var(--f-body,inherit);font-size:11.5px;color:var(--ink-3);font-weight:600}
+.ht .hf.hc{background:repeating-linear-gradient(135deg,#8fb3ff 0 5px,#3d5c99 5px 10px)}
+.cort{color:#8fb3ff}
 .stk-cuenta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 2px}
 .stk-cuenta .c{display:flex;flex-direction:column;font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .stk-cuenta .c em{font-style:normal;font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}
@@ -616,8 +618,8 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .hb .hl{font-size:14px;display:flex;align-items:center;gap:8px;min-width:0}
 .hb .hl .sw{width:10px;height:10px;border-radius:3px;flex:none}
 .hb .hl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hb .ht{height:14px;border-radius:4px;background:var(--panel-3);overflow:hidden}
-.hb .hf{height:100%;border-radius:4px}
+.hb .ht{height:14px;border-radius:4px;background:var(--panel-3);overflow:hidden;display:flex}
+.hb .hf{height:100%;border-radius:4px;flex:none}
 .hb .hv{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px}
 .hb .hv small{color:var(--ink-3);font-weight:500;margin-left:6px}
 
@@ -3249,8 +3251,9 @@ function analitica(ordenes, dia){
     pagosN[o.pago] = (pagosN[o.pago] || 0) + 1;
     horas[o.hora != null ? o.hora : hhDe(new Date(o.ts))] = (horas[o.hora != null ? o.hora : hhDe(new Date(o.ts))] || 0) + o.total;
     o.items.forEach(i => {
-      const p = prod[i.sku] || (prod[i.sku] = { sku:i.sku, nombre:i.nombre, cat:i.cat, unid:0, monto:0, pagos:vacio() });
+      const p = prod[i.sku] || (prod[i.sku] = { sku:i.sku, nombre:i.nombre, cat:i.cat, unid:0, monto:0, pagos:vacio(), cort:0, cortPend:0 });
       p.unid += i.qty; p.monto += i.subtotal; p.pagos[o.pago] = (p.pagos[o.pago] || 0) + i.subtotal;
+      if (o.pago === "cortesia"){ p.cort += i.qty; if (o.cortEst === "pendiente") p.cortPend += i.qty; }
       // unidades que cocina realmente prepara (los combos se abren)
       const base = CARTA.find(x => x.sku === i.sku);
       if (base && base.produce){
@@ -3543,31 +3546,39 @@ function panelProductos(a){
   const porUnid = a.porProducto.slice().sort((x, y) => y.unid - x.unid);
   const maxU = porUnid[0].unid;
   const totU = a.porProducto.reduce((t, p) => t + p.unid, 0);
+  const totC = a.porProducto.reduce((t, p) => t + p.cort, 0);
+  const totCP = a.porProducto.reduce((t, p) => t + p.cortPend, 0);
+  // La barra: lo cobrado en color y, pegado, lo regalado (cortesías) rayado.
   const bars = porUnid.map(p =>
     '<div class="hb"><div class="hl"><span>' + esc(p.nombre) + "</span></div>" +
-    '<div class="ht"><div class="hf" style="width:' + (p.unid / maxU * 100) + '%;background:' +
-      (p.sku === "combo" ? "var(--grad)" : "var(--fuego)") + '"></div></div>' +
-    '<div class="hv num">' + p.unid + " uds<small>" + soles(p.monto) + "</small></div></div>").join("");
+    '<div class="ht"><div class="hf" style="width:' + ((p.unid - p.cort) / maxU * 100) + '%;background:' +
+      (p.sku === "combo" ? "var(--grad)" : "var(--fuego)") + '"></div>' +
+      (p.cort ? '<div class="hf hc" style="width:' + (p.cort / maxU * 100) + '%" title="Cortesías"></div>' : "") + "</div>" +
+    '<div class="hv num">' + p.unid + " uds<small>" + soles(p.monto) +
+      (p.cort ? ' · <span class="cort">' + p.cort + (p.cort === 1 ? " cortesía" : " cortesías") + "</span>" : "") + "</small></div></div>").join("");
   const porCat = {};
   a.porProducto.forEach(p => { (porCat[p.cat] || (porCat[p.cat] = [])).push(p); });
   let filas = "";
   catsDe(porCat).forEach(c => {
     if (!porCat[c]) return;
-    filas += '<tr class="grp"><td colspan="5">' + esc(c) + "</td></tr>";
+    filas += '<tr class="grp"><td colspan="6">' + esc(c) + "</td></tr>";
     porCat[c].sort((x, y) => y.unid - x.unid).forEach(p => {
       filas += "<tr><td>" + esc(p.nombre) + '</td><td class="n">' + p.unid + "</td>" +
+        '<td class="n">' + (p.cort ? '<span class="cort">' + p.cort + "</span>" + (p.cortPend ? ' <span class="mut">(' + p.cortPend + " por aprobar)</span>" : "") : '<span class="mut">—</span>') + "</td>" +
         '<td class="n"><span class="mut">' + (totU ? (p.unid / totU * 100).toFixed(1) : "0.0") + "%</span></td>" +
         '<td class="n"><b>' + soles(p.monto) + "</b></td>" +
         '<td class="n"><span class="mut">' + (a.total ? (p.monto / a.total * 100).toFixed(1) : "0.0") + "%</span></td></tr>";
     });
   });
-  filas += '<tr class="tot"><td>Total</td><td class="n">' + totU + '</td><td class="n">100%</td><td class="n">' +
+  filas += '<tr class="tot"><td>Total</td><td class="n">' + totU + '</td><td class="n">' + (totC || "—") + '</td><td class="n">100%</td><td class="n">' +
     soles(a.total) + '</td><td class="n">100%</td></tr>';
   return '<div class="panel"><h3>Productos vendidos</h3><div class="ph">' +
     totU + " unidades por " + soles(a.total) + " · " + (S.diaSel === "todos" ? "toda la feria" : diaLargo(S.diaSel)) +
-    ". Ordenado por cantidad: lo que más sale manda la compra de insumos.</div>" +
+    ". Ordenado por cantidad: lo que más sale manda la compra de insumos." +
+    (totC ? ' <b class="cort">' + totC + (totC === 1 ? " de esas unidades fue cortesía" : " de esas unidades fueron cortesías") + "</b> (regaladas, S/ 0" +
+      (totCP ? "; " + totCP + " por aprobar" : "") + "): en la barra van rayadas." : "") + "</div>" +
     '<div class="hbars">' + bars + "</div>" +
-    '<div class="tblwrap" style="margin-top:20px"><table><thead><tr><th>Producto</th><th>Uds.</th><th>% de uds.</th><th>Venta</th><th>% de la venta</th></tr></thead><tbody>' +
+    '<div class="tblwrap" style="margin-top:20px"><table><thead><tr><th>Producto</th><th>Uds.</th><th>Cortesías</th><th>% de uds.</th><th>Venta</th><th>% de la venta</th></tr></thead><tbody>' +
     filas + "</tbody></table></div></div>";
 }
 
@@ -4493,10 +4504,11 @@ async function exportarExcel(){
   })).concat([["Total", a.total, 1, a.n, a.n ? Math.round(a.total / a.n * 100) / 100 : 0]]), [26, 16, 14, 10, 18], { 1:SOL, 2:PCT, 4:SOL });
 
   const totU = a.porProducto.reduce((t, p) => t + p.unid, 0);
-  hoja("Productos", [["Producto", "Categoría", "Unidades", "% de unidades", "Venta (S/)", "% de la venta"]]
+  hoja("Productos", [["Producto", "Categoría", "Unidades", "Cortesías", "% de unidades", "Venta (S/)", "% de la venta"]]
     .concat(a.porProducto.slice().sort((x, y) => y.unid - x.unid).map(p =>
-      [p.nombre, p.cat, p.unid, totU ? p.unid / totU : 0, p.monto, a.total ? p.monto / a.total : 0]))
-    .concat([["Total", "", totU, 1, a.total, 1]]), [26, 18, 11, 15, 13, 15], { 3:PCT, 4:SOL, 5:PCT });
+      [p.nombre, p.cat, p.unid, p.cort || 0, totU ? p.unid / totU : 0, p.monto, a.total ? p.monto / a.total : 0]))
+    .concat([["Total", "", totU, a.porProducto.reduce((t, p) => t + (p.cort || 0), 0), 1, a.total, 1]]),
+    [26, 18, 11, 11, 15, 13, 15], { 4:PCT, 5:SOL, 6:PCT });
 
   const matriz = (modo, titulo) => hoja(titulo,
     [["Producto", "Categoría"].concat(dias.map(diaLargo)).concat(["Total"])]
