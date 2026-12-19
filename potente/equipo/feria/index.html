@@ -584,6 +584,7 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-cuenta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 2px}
 .stk-cuenta .c{display:flex;flex-direction:column;font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .stk-cuenta .c em{font-style:normal;font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}
+.stk-cuadre small.stk-quien{display:block;font-size:11px;color:var(--ink-3);font-weight:500}
 .stk-cuenta .c small{font-size:11.5px;font-weight:500;color:var(--ink-3)}
 .stk-cuenta .c.neg{color:var(--bad)}.stk-cuenta .c.pos{color:var(--warn)}
 .stk-cuenta .op{color:var(--ink-3);font-weight:700;padding-bottom:1px}
@@ -2538,6 +2539,7 @@ function stockCalc(movs, ordenes, dia){
     return { ins, actual, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar,
              ini:st.ini, iniT:st.iniT, tope:st.tope, repo:st.repo, venta:st.venta, cort:st.cort,
              ajuste:st.ajuste, ajustes:st.ajustes, consDesde:st.cons, iniFijo:!!iniFijo[ins.id],
+             ultConteo:st.base && st.base.tipo === "conteo" ? st.base : null,       // lo último que contó el personal
              dia:{ ini:st.dHoy ? st.ini : st.dIni, hoy:st.dHoy, repo:st.dRepo, venta:st.dVenta, cort:st.dCort, ajuste:st.dAjuste },
              movHoy:delDia.some(m => m.insumo === ins.id && m.tipo !== "aviso") };
   });
@@ -2681,7 +2683,7 @@ function panelStock(feria, ordenes, dia, nombre){
     // De dónde sale el número: con cuánto arrancó, lo repuesto y lo que no cuadró al contar.
     const difMal = pendIns.has(r.ins.id);
     const traza = r.ini == null ? "" : '<div class="st">Inició con ' + fmtStock(r.ins, r.ini).v +
-      (r.repo ? " · repuesto +" + fmtStock(r.ins, r.repo).v : "") +
+      (r.repo ? " · reposición +" + fmtStock(r.ins, r.repo).v : "") +
       (!r.ins.manual ? " · vendido −" + fmtStock(r.ins, r.venta).v : "") +
       (r.cort ? " · cortesías −" + fmtStock(r.ins, r.cort).v : "") +
       (!r.ins.manual && Math.abs(r.ajuste) > 1e-6 ? ' · <span class="' + (difMal ? "mal" : "dif") + '">conteos ' + fmtDif(r.ins, r.ajuste) + "</span>" : "") +
@@ -2786,7 +2788,7 @@ function cuentaDia(g){
   const aj = d.ajuste, ajs = Math.abs(aj) > 1e-6;
   return '<div class="stk-cuenta">' +
     c(d.hoy ? "Con cuánto arrancó" : "Con cuánto arrancó hoy", f(d.ini), d.ini) + '<span class="op">+</span>' +
-    c("Llegó después", d.repo ? f(d.repo) : "nada", d.repo) + '<span class="op">−</span>' +
+    c("Reposición", d.repo ? f(d.repo) : "nada", d.repo) + '<span class="op">−</span>' +
     c("Se vendió", d.venta ? f(d.venta) : "nada", d.venta) + '<span class="op">−</span>' +
     c("Se regaló (cortesías)", d.cort ? f(d.cort) : "nada", d.cort) + '<span class="op">' + (aj < 0 ? "−" : "+") + "</span>" +
     c(aj < -1e-6 ? "Faltó al contar" : aj > 1e-6 ? "Sobró al contar" : "Diferencia al contar",
@@ -2815,7 +2817,7 @@ function panelDiferencias(c){
       const varias = k.partes.length > 1, a0 = k.partes[0], b = a0.base;
       const desde = b ? '<span class="sub">' + (b.tipo === "inicial" ? "Desde el inicial (" : "Desde el conteo anterior (") + f(b.q) +
           (b.quien && b.tipo !== "inicial" ? ", " + esc(b.quien.split(" ")[0]) : "") + " " + horaDe(new Date(b.t)) + ")" +
-          (a0.bRepo ? " · + repuesto " + f(a0.bRepo) : "") +
+          (a0.bRepo ? " · + reposición " + f(a0.bRepo) : "") +
           " · − vendido " + (a0.bVenta ? f(a0.bVenta) : "0") +
           (a0.bCort ? " · − cortesías " + f(a0.bCort) : "") +
           " = el sistema esperaba " + f(k.esperado) + "</span>" : "";
@@ -2845,7 +2847,7 @@ function panelDiferencias(c){
   return '<div class="panel stk-difs' + (pend ? " hay" : "") + '"><h3>Diferencias de conteo · ' + gs.length + (gs.length === 1 ? " insumo" : " insumos") +
     (pend ? ' <span class="mal">· ' + pend + " por revisar</span>" : "") + "</h3>" +
     '<div class="ph">Una fila por insumo. El número grande es lo que <b>faltó (−)</b> o <b>sobró (+)</b> en todo el día contra lo que decía el sistema ' +
-    "(inicial + repuesto − ventas − cortesías), sumando todos los conteos: si un conteo corrige al anterior, se compensan. " +
+    "(inicial + reposición − ventas − cortesías), sumando todos los conteos: si un conteo corrige al anterior, se compensan. " +
     "<b>Hay ahora</b> es lo que queda según el último conteo menos lo vendido después. Lo que va por unidad tiene que cuadrar exacto; " +
     "lo que va a peso o a ojo tiene un margen. Toca <b>Ver cómo se llegó</b> para ver cada conteo.</div>" +
     gs.map(fila).join("") + "</div>";
@@ -2883,16 +2885,21 @@ function panelCuadre(c, pendIns){
   const filas = c.filas.filter(r => r.ini != null && !r.ins.manual);
   if (!filas.length) return "";
   return '<div class="panel"><h3>Cuadre desde el inicio de la feria</h3>' +
-    '<div class="ph">Inicial + repuesto − ventas − cortesías ± diferencias de conteo = lo que hay. Las cortesías son pedidos regalados registrados en caja; ' +
-    "lo que se comió o regaló sin registrar aparece como diferencia.</div>" +
-    '<div style="overflow-x:auto"><table class="inv-t stk-t stk-cuadre"><thead><tr><th>Insumo</th><th>Inicial</th><th>+ Repuesto</th><th>− Ventas</th><th>− Cortesías</th><th>± Conteos</th><th>= Hay</th></tr></thead><tbody>' +
+    '<div class="ph">Inicial + reposición − ventas − cortesías ± diferencia de conteos = lo que hay. ' +
+    "<b>Conteo del personal</b> es el número que escribieron los chicos la última vez que contaron (quién y a qué hora, debajo). " +
+    "<b>± Conteos</b> es cuánto sobró o faltó contra lo que decía el sistema. <b>Hay</b> es ese conteo menos lo que se vendió después. " +
+    "Las cortesías son pedidos regalados registrados en caja; lo que se comió o regaló sin registrar aparece como diferencia.</div>" +
+    '<div style="overflow-x:auto"><table class="inv-t stk-t stk-cuadre"><thead><tr><th>Insumo</th><th>Inicial</th><th>+ Reposición</th><th>− Ventas</th><th>− Cortesías</th>' +
+    "<th>Conteo del personal</th><th>± Conteos</th><th>= Hay</th></tr></thead><tbody>" +
     filas.map(r => {
-      const f = x => fmtStock(r.ins, x).v, mal = pendIns.has(r.ins.id);
+      const f = x => chico(r.ins, x, fmtStock(r.ins, x).v), mal = pendIns.has(r.ins.id), u = r.ultConteo;
       return "<tr><td>" + esc(r.ins.n) + (r.iniFijo ? " <small>inicial fijado</small>" : "") + "</td>" +
         '<td class="num">' + f(r.ini) + "</td>" +
         '<td class="num">' + (r.repo ? f(r.repo) : "—") + "</td>" +
         '<td class="num">' + (r.venta ? f(r.venta) : "—") + "</td>" +
         '<td class="num">' + (r.cort ? f(r.cort) : "—") + "</td>" +
+        '<td class="num">' + (u ? f(u.q) + '<small class="stk-quien">' + esc((u.quien || "").split(" ")[0]) + " " +
+          (diaDe(new Date(u.t)) !== diaDe(new Date()) ? diaLargo(diaDe(new Date(u.t))) + " " : "") + horaDe(new Date(u.t)) + "</small>" : '<span class="mut">sin contar</span>') + "</td>" +
         '<td class="num' + (mal ? " cero" : "") + '">' + (Math.abs(r.ajuste) > 1e-6 ? fmtDif(r.ins, r.ajuste) : "—") + "</td>" +
         '<td class="num"><b>' + f(r.actual) + "</b></td></tr>";
     }).join("") + "</tbody></table></div></div>";
