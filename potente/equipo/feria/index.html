@@ -753,6 +753,13 @@ tbody tr:hover td{background:rgba(255,255,255,.02)}
   .barra__in{gap:9px;padding:8px 12px}
   .barra__quien b{font-size:13px}
   .barra .acciones .btn{padding:7px 9px;font-size:12px}
+  /* En el celular los botones bajan a su propia fila y entran en el ancho. */
+  .barra__in{flex-wrap:wrap}
+  .barra .acciones{margin-left:0;width:100%;gap:6px;min-width:0}
+  .barra .acciones .chip{min-width:0;padding:5px 9px;font-size:11.5px}
+  .barra .acciones .chip-feria{flex:1 1 auto;max-width:none}
+  .barra .acciones .chip-role .cambiar{display:none}
+  .barra .acciones .btn{flex:none}
 }
 
 </style>
