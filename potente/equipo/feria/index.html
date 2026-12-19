@@ -602,25 +602,25 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-cuadre-top h3{margin:0;flex:1}
 .stk-revb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 /* El cuadre entra entero en el ancho de la pantalla: sin barra para desplazar. */
-.stk-cuadre{table-layout:auto;font-size:13px}
-.stk-cuadre th{white-space:normal;letter-spacing:.06em;font-size:10.5px;line-height:1.25;padding:6px 5px;vertical-align:bottom}
-.stk-cuadre td{padding:7px 5px;white-space:normal}
-.stk-cuadre td.n{font-weight:600}
-.stk-cuadre td.n small{display:block;font-weight:400;font-size:11px}
-.stk-cuadre td.rev{width:1%;text-align:right}
+.inv-t.stk-cuadre{table-layout:auto;font-size:13px}
+.inv-t.stk-cuadre th{white-space:normal;letter-spacing:.06em;font-size:10.5px;line-height:1.25;padding:6px 5px;vertical-align:bottom}
+.inv-t.stk-cuadre td{padding:7px 5px;white-space:normal}
+.inv-t.stk-cuadre td.n{font-weight:600}
+.inv-t.stk-cuadre td.n small{display:block;font-weight:400;font-size:11px}
+.inv-t.stk-cuadre td.rev{width:1%;text-align:right}
 .stk-revb{display:grid;grid-template-columns:1fr 1fr;gap:4px;min-width:170px}
 .stk-revb .btn.sm{padding:4px 6px;font-size:11.5px;border-radius:7px;white-space:nowrap}
 .stk-revb .btn.sm:first-child{grid-column:1 / -1}
-.stk-cuadre td.rev .ok,.stk-cuadre td.rev .mal{white-space:nowrap;font-size:12px}
+.inv-t.stk-cuadre td.rev .ok,.inv-t.stk-cuadre td.rev .mal{white-space:nowrap;font-size:12px}
 @media (max-width:820px){
-  .stk-cuadre thead{display:none}
-  .stk-cuadre,.stk-cuadre tbody,.stk-cuadre tr,.stk-cuadre td{display:block;width:100%}
-  .stk-cuadre tr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
-  .stk-cuadre td{border:0;padding:3px 0;text-align:right;display:flex;justify-content:space-between;gap:12px}
-  .stk-cuadre td.n{font-size:15px;text-align:left;display:block;padding-bottom:6px}
-  .stk-cuadre td[data-l]::before{content:attr(data-l);color:var(--ink-3);font-size:12px;text-align:left}
-  .stk-cuadre td small.stk-quien{display:inline;margin-left:6px}
-  .stk-cuadre td.rev{width:100%;display:block;padding-top:8px}
+  .inv-t.stk-cuadre thead{display:none}
+  .inv-t.stk-cuadre,.inv-t.stk-cuadre tbody,.inv-t.stk-cuadre tr,.inv-t.stk-cuadre td{display:block;width:100%}
+  .inv-t.stk-cuadre tr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+  .inv-t.stk-cuadre td{border:0;padding:3px 0;text-align:right;display:flex;justify-content:space-between;gap:12px}
+  .inv-t.stk-cuadre td.n{font-size:15px;text-align:left;display:block;padding-bottom:6px}
+  .inv-t.stk-cuadre td[data-l]::before{content:attr(data-l);color:var(--ink-3);font-size:12px;text-align:left}
+  .inv-t.stk-cuadre td small.stk-quien{display:inline;margin-left:6px}
+  .inv-t.stk-cuadre td.rev{width:100%;display:block;padding-top:8px}
   .stk-revb{min-width:0}
 }
 .stk-cuadre small.stk-quien{display:block;font-size:11px;color:var(--ink-3);font-weight:500}
