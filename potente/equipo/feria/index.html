@@ -601,6 +601,12 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-cuadre-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
 .stk-cuadre-top h3{margin:0;flex:1}
 .stk-revb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+/* Las tablas de stock entran en el celular: el texto se parte en vez de desplazarse. */
+@media (max-width:640px){
+  .inv-t.stk-t th,.inv-t.stk-t td{white-space:normal;padding:6px 5px;font-size:12.5px}
+  .inv-t.stk-t th{font-size:10px;letter-spacing:.05em}
+  .inv-t.stk-t td small{display:block}
+}
 /* El cuadre entra entero en el ancho de la pantalla: sin barra para desplazar. */
 .inv-t.stk-cuadre{table-layout:auto;font-size:13px}
 .inv-t.stk-cuadre th{white-space:normal;letter-spacing:.06em;font-size:10.5px;line-height:1.25;padding:6px 5px;vertical-align:bottom}
