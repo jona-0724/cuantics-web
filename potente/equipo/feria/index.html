@@ -2281,9 +2281,9 @@ const INSUMOS = [
   // El tomate se cuenta por unidad; se compra por kilo (~7 tomates).
   { id:"tomate",      n:"Tomate",                 uso:"tomates",paq:7,     pn:"kilo",   pnp:"kilos",    pdesc:"~7 tomates por kilo",cuenta:"u" },
   { id:"mantequilla", n:"Mantequilla",            uso:"g",      paq:500,   pn:"barra",  pnp:"barras",   pdesc:"barra de 500 g",     cuenta:"kg" },
-  { id:"maracuya",    n:"Concentrado maracuyá",   uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa 2 L, rinde 12 L",cuenta:"paq", refresco:true },
-  { id:"chicha",      n:"Concentrado chicha",     uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa 2 L, rinde 12 L",cuenta:"paq", refresco:true },
-  { id:"agua",        n:"Agua de mesa",           uso:"ml",     paq:7000,  pn:"bidón",  pnp:"bidones",  pdesc:"bidón de 7 L",       cuenta:"L" },
+  { id:"maracuya",    n:"Concentrado maracuyá",   uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 2 L · se cuenta a mano",cuenta:"paq", refresco:true, manual:true },
+  { id:"chicha",      n:"Concentrado chicha",     uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 2 L · se cuenta a mano",cuenta:"paq", refresco:true, manual:true },
+  { id:"agua",        n:"Agua de mesa",           uso:"ml",     paq:7000,  pn:"bidón",  pnp:"bidones",  pdesc:"bidón de 7 L · se cuenta a mano", cuenta:"L", manual:true },
   { id:"vaso12",      n:"Vasos 12 oz",            uso:"u",      un1:"vaso", un:"vasos",       paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
   { id:"vaso9",       n:"Vasos 9 oz",             uso:"u",      un1:"vaso", un:"vasos",       paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
   { id:"mayonesa",    n:"Mayonesa",               uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
@@ -2388,29 +2388,6 @@ function fmtStock(ins, x){
     : ins.uso === "g" ? r1(x / 1000) + " kg" : Math.round(x) + " " + ins.uso;
   return { v:enPaq, s:"≈ " + sub + " · " + ins.pdesc };
 }
-/* La refresquera: cuando se vacía, el equipo abre una bolsa de concentrado y la
-   completa con agua. Lo que hay adentro no se cuenta: lo lleva el sistema con
-   las ventas. Los chicos cuentan solo bolsas cerradas y bidones cerrados.
-   · Concentrado: de lo que dice el sistema, las bolsas enteras están cerradas
-     y lo que sobra está en la refresquera (siempre hay una andando).
-   · Agua: en cada refresquera va ~10 L de agua por bolsa (12 L de refresco
-     menos 2 L de concentrado), en la misma proporción que lo que queda. */
-const AGUA_POR_BOLSA = 10000;
-function refPartes(ins, total){
-  if (!ins.refresco || total == null || total <= 1e-6) return null;
-  const cerr = Math.max(0, Math.ceil(total / ins.paq - 1e-6) - 1) * ins.paq;
-  return { cerr, enRef:total - cerr };
-}
-function aguaEnRef(E){
-  return INSUMOS.filter(i => i.refresco).reduce((s, i) => {
-    const p = E[i.id] && E[i.id].cur != null ? refPartes(i, Math.max(0, E[i.id].cur)) : null;
-    return s + (p ? p.enRef / i.paq * AGUA_POR_BOLSA : 0);
-  }, 0);
-}
-/* Lo que está en la refresquera según el sistema (0 si no aplica). */
-function enRefDe(r){ return r && r.enRef ? r.enRef : 0; }
-/* Lo que debería verse cerrado (bolsas / bidones). */
-function cerradoDe(r){ return r && r.actual != null ? Math.max(0, r.actual - enRefDe(r)) : null; }
 /* "panes" / "pan", "vasos" / "vaso"…: el nombre de lo que se cuenta, nunca una "u" suelta. */
 function unidad(ins, x){ return ins.un ? (Math.abs(Math.round(x)) === 1 ? ins.un1 : ins.un) : ins.uso; }
 /* Cuántos paquetes son: "5 bolsas", "2.5 paquetes". */
@@ -2585,18 +2562,17 @@ function stockCalc(movs, ordenes, dia){
       return;
     }
     if (st.cur == null){ arrancar(st, m.insumo, q, e.t, m); if (m.fecha === dia) st.dHoy = true; return; }   // la carga
-    // Concentrado y agua: lo contado es lo cerrado; lo de la refresquera sigue como estaba.
-    const total = Math.max(0, st.cur);
-    const enRef = ins.refresco ? ((refPartes(ins, total) || {}).enRef || 0) : ins.id === "agua" ? Math.min(total, aguaEnRef(E)) : 0;
-    const esperado = total - enRef, dif = q - esperado, tol = stkTol(ins, st.cons);
+    // Lo que se cuenta a mano (concentrados, agua, aceite…): las ventas no lo
+    // descuentan, así que lo que baja de un conteo a otro es lo que se usó.
+    const esperado = Math.max(0, st.cur), dif = q - esperado, tol = stkTol(ins, st.cons);
     st.ajuste += dif;
     st.ajDia[m.fecha] = (st.ajDia[m.fecha] || 0) + dif;      // neto del día: un conteo mal escrito y su corrección se compensan
     st.ajustes.push({ m, ins, t:e.t, esperado, contado:q, dif, tol,
                       fuera:!ins.manual && Math.abs(dif) > tol + 1e-6,
                       base:st.base, bRepo:st.bRepo, bVenta:st.bVenta, bCort:st.bCort, bUso:st.bUso });
     if (m.fecha === dia) st.dAjuste += dif;
-    st.cur = q + enRef; st.cons = 0;
-    nuevaBase(st, q + enRef, e.t, m, "conteo"); st.base.contado = q;
+    st.cur = q; st.cons = 0;
+    nuevaBase(st, q, e.t, m, "conteo"); st.base.contado = q;
   });
   fotoDia();
 
@@ -2643,8 +2619,7 @@ function stockCalc(movs, ordenes, dia){
     const quedaCierre = actual == null ? 0 : Math.max(0, actual - (tasa ? tasa * minCierre : 0));
     const falta = Math.max(0, vendidoDia * (1 + STK_COLCHON) - quedaCierre);
     const llevar = ins.manual ? null : Math.ceil(falta / ins.paq - 0.001);
-    const enRef = actual == null ? 0 : ins.refresco ? ((refPartes(ins, actual) || {}).enRef || 0) : ins.id === "agua" ? Math.min(actual, aguaEnRef(E)) : 0;
-    return { ins, actual, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar, diaRef, usoRef, corto, enRef,
+    return { ins, actual, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar, diaRef, usoRef, corto,
              ini:st.ini, iniT:st.iniT, tope:st.tope, repo:st.repo, venta:st.venta, cort:st.cort, uso:st.uso,
              ajuste:st.ajuste, ajustes:st.ajustes, consDesde:st.cons, iniFijo:!!iniFijo[ins.id],
              ultConteo:st.base && st.base.tipo === "conteo" ? st.base : null,       // lo último que contó el personal
@@ -2774,9 +2749,7 @@ function panelStock(feria, ordenes, dia, nombre){
   // lo urgente se distingue por el color, no moviendo las tarjetas de sitio.
   const filas = c.filas.slice();
   const tarjetas = '<div class="stk-grid">' + filas.map(r => {
-    const e = STK_EST[r.est], q = fmtStock(r.ins, enRefDe(r) ? cerradoDe(r) : r.actual);
-    if (enRefDe(r)) q.s = (r.ins.refresco ? "cerradas · + en la refresquera ≈ " + r1(enRefDe(r) / 1000) + " L de refresco"
-      : "en bidones · + en las refresqueras ≈ " + r1(enRefDe(r) / 1000) + " L") + " (lo lleva el sistema)";
+    const e = STK_EST[r.est], q = fmtStock(r.ins, r.actual);
     // La barra se mide contra lo que arrancó la feria + lo repuesto: un conteo no la vuelve a llenar.
     const ancho = r.pct == null ? 0 : Math.round(Math.min(1, r.pct) * 100);
     let pron = "";
@@ -3007,7 +2980,7 @@ function panelCortesias(ordenes){
      siguiente.
    · Desde el inicio — lo mismo, sumando toda la feria hasta el día que se mira. */
 function panelCuadre(c, pendIns){
-  const filas = c.filas.filter(r => r.ini != null && !r.ins.manual);
+  const filas = c.filas.filter(r => r.ini != null && (!r.ins.manual || r.ins.refresco || r.ins.id === "agua"));
   if (!filas.length) return "";
   const delDia = S.cuadreModo !== "feria";
   const tab = (k, t) => '<button class="opt" data-cuadre="' + k + '" aria-pressed="' + ((k === "feria") !== delDia) + '">' + t + "</button>";
@@ -3038,10 +3011,12 @@ function panelCuadre(c, pendIns){
         '<td class="num" data-l="− Cortesías">' + v(d.cort) + "</td>" +
         '<td class="num" data-l="− Uso interno">' + v(d.uso) + "</td>" +
         '<td class="num" data-l="Conteo del personal">' + (uVer ? f(uVer.q) + quienCuenta(uVer) : '<span class="mut">' + (delDia ? "no contaron" : "sin contar") + "</span>") + "</td>" +
-        '<td class="num' + (mal ? " cero" : "") + '" data-l="± Conteos">' + (Math.abs(d.ajuste) > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>" +
-        '<td class="num" data-l="= Hay"><b>' + f(r.actual) + "</b>" + (enRefDe(r) ? '<small class="stk-quien">' + f(cerradoDe(r)) +
-          (r.ins.refresco ? " cerradas" : " en bidones") + " + " + r1(enRefDe(r) / 1000) + " L en refresquera</small>" : "") + "</td>" +
-          (esAdmin() ? '<td class="rev">' + revCuadre(r, delDia ? c.dia : null) + "</td>" : "") + "</tr>";
+        (r.ins.manual
+          // Se cuenta a mano: lo que bajó de un conteo a otro es lo que se usó, no una diferencia.
+          ? '<td class="num" data-l="± Conteos">' + (d.ajuste < -1e-6 ? "se usó " + f(-d.ajuste) : d.ajuste > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>"
+          : '<td class="num' + (mal ? " cero" : "") + '" data-l="± Conteos">' + (Math.abs(d.ajuste) > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>") +
+        '<td class="num" data-l="= Hay"><b>' + f(r.actual) + "</b></td>" +
+          (esAdmin() ? '<td class="rev">' + (r.ins.manual ? '<span class="mut">Se cuenta a mano</span>' : revCuadre(r, delDia ? c.dia : null)) + "</td>" : "") + "</tr>";
     }).join("") + "</tbody></table></div>";
 }
 
@@ -3134,8 +3109,7 @@ function formStock(c){
     cuerpo = lista.map((ins, n) => {
       const v = F.vals[ins.id] || {}, r = fila(ins.id);
       const hay = F.modo === "inicial" ? (r && r.ini != null ? "Inicial ahora: " + fmtStock(ins, r.ini).v : ins.pdesc)
-        : r && r.actual != null ? (F.modo === "conteo" ? "Sistema: " : "Ahora: ") + fmtStock(ins, cerradoDe(r)).v +
-          (enRefDe(r) ? (ins.refresco ? " cerradas" : " en bidones") + " · cuenta solo lo cerrado, la refresquera no" : "") : ins.pdesc;
+        : r && r.actual != null ? (F.modo === "conteo" ? "Sistema: " : "Ahora: ") + fmtStock(ins, r.actual).v : ins.pdesc;
       const campo = (k, ph, lbl) => '<label class="stk-f"><input type="number" inputmode="decimal" min="0" step="any" placeholder="' + ph + '"' +
         ' data-stk="' + ins.id + ":" + k + '" value="' + esc(v[k] == null ? "" : v[k]) + '"><span>' + lbl + "</span></label>";
       const ins2 = ins.cuenta === "pu" ? campo("p", "0", ins.pnp) + campo("u", "0", (ins.un || ins.uso) + " sueltos")
@@ -3190,7 +3164,7 @@ function difConteo(ins, c){
   const F = S.stkForm, r = c.filas.find(x => x.ins.id === ins.id);
   const q = aUso(ins, F.vals[ins.id]);
   if (q == null || !r || r.actual == null) return null;
-  const esperado = cerradoDe(r), dif = q - esperado, tol = stkTol(ins, r.consDesde);
+  const esperado = r.actual, dif = q - esperado, tol = stkTol(ins, r.consDesde);
   return { q, esperado, dif, tol, fuera:!ins.manual && Math.abs(dif) > tol + 1e-6 };
 }
 function motivoDe(id){
