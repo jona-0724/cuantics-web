@@ -576,6 +576,11 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-dif-g .stk-dif-f{border-top:0}
 .stk-dif-f .q small b{display:inline;font-size:inherit;color:var(--ink)}
 .stk-dif-f .d .dl{display:block;font-family:var(--f-body,inherit);font-size:11.5px;color:var(--ink-3);font-weight:600}
+.stk-cuenta{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 8px;margin:8px 0 2px}
+.stk-cuenta .c{display:flex;flex-direction:column;font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.stk-cuenta .c em{font-style:normal;font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}
+.stk-cuenta .c.neg{color:var(--bad)}.stk-cuenta .c.pos{color:var(--warn)}
+.stk-cuenta .op{color:var(--ink-3);font-weight:700;padding-bottom:1px}
 .stk-hist{margin:0 0 10px}
 .stk-hist summary{cursor:pointer;color:var(--ink-3);font-size:13px;font-weight:600;padding:2px 0}
 .stk-hist ol{margin:8px 0 0;padding-left:20px;display:grid;gap:8px;font-size:13.5px;color:var(--ink-2)}
@@ -2437,12 +2442,21 @@ function stockCalc(movs, ordenes, dia){
     .sort((a, b) => (a.t - b.t) || ((a.m ? 0 : 1) - (b.m ? 0 : 1)));
 
   const E = {};
-  INSUMOS.forEach(i => { E[i.id] = { cur:null, ini:null, iniT:null, tope:0, repo:0, venta:0, cort:0, ajuste:0, ajustes:[], cons:0, vendido:0, reciente:0 }; });
-  const arrancar = (st, id, q, t) => {
+  INSUMOS.forEach(i => { E[i.id] = { cur:null, ini:null, iniT:null, tope:0, repo:0, venta:0, cort:0, ajuste:0, ajustes:[], cons:0, vendido:0, reciente:0,
+                                      base:null, bRepo:0, bVenta:0, bCort:0,                     // desde el último conteo o el inicial
+                                      dIni:null, dHoy:false, dRepo:0, dVenta:0, dCort:0, dAjuste:0 }; });  // en el día que se mira
+  const nuevaBase = (st, q, t, m, tipo) => { st.base = { q, t, quien:m ? m.por_nombre : "", tipo }; st.bRepo = 0; st.bVenta = 0; st.bCort = 0; };
+  const arrancar = (st, id, q, t, m) => {
     const x = iniFijo[id] ? +iniFijo[id].cantidad : q;
     st.cur = x; st.ini = x; st.iniT = t; st.tope = x; st.cons = 0;
+    nuevaBase(st, x, t, iniFijo[id] || m, "inicial");
   };
+  // Con cuánto arrancó el día: lo que había justo antes del primer movimiento del día.
+  const t0 = new Date(dia + "T00:00:00-05:00").getTime();
+  let foto = false;
+  const fotoDia = () => { if (foto) return; foto = true; INSUMOS.forEach(i => { E[i.id].dIni = E[i.id].cur; }); };
   ev.forEach(e => {
+    if (e.t >= t0) fotoDia();
     if (e.o){
       Object.keys(e.o.c).forEach(id => {
         const st = E[id], ins = insumo(id), q = e.o.c[id];
@@ -2450,24 +2464,31 @@ function stockCalc(movs, ordenes, dia){
         if (e.o.dia === dia){ st.vendido += q; if (ventana && ahora - e.o.t <= ventana * 60000) st.reciente += q; }
         if (st.cur == null) return;              // vendido antes de cargar: no hay de dónde descontar
         st.cur -= q; st.cons += q;
-        if (e.o.cort) st.cort += q; else st.venta += q;
+        if (e.o.cort){ st.cort += q; st.bCort += q; } else { st.venta += q; st.bVenta += q; }
+        if (e.o.dia === dia){ if (e.o.cort) st.dCort += q; else st.dVenta += q; }
       });
       return;
     }
     const m = e.m, st = E[m.insumo], ins = insumo(m.insumo), q = +m.cantidad || 0;
     if (!st) return;
-    if (m.tipo === "inicial"){ if (st.cur == null) arrancar(st, m.insumo, q, e.t); return; }
+    if (m.tipo === "inicial"){ if (st.cur == null){ arrancar(st, m.insumo, q, e.t, m); if (m.fecha === dia) st.dHoy = true; } return; }
     if (m.tipo === "repo"){
-      if (st.cur == null) arrancar(st, m.insumo, 0, e.t);
-      st.cur += q; st.repo += q; st.tope += q; return;
+      if (st.cur == null){ arrancar(st, m.insumo, 0, e.t, m); if (m.fecha === dia) st.dHoy = true; }
+      st.cur += q; st.repo += q; st.tope += q; st.bRepo += q;
+      if (m.fecha === dia) st.dRepo += q;
+      return;
     }
-    if (st.cur == null){ arrancar(st, m.insumo, q, e.t); return; }   // la carga
+    if (st.cur == null){ arrancar(st, m.insumo, q, e.t, m); if (m.fecha === dia) st.dHoy = true; return; }   // la carga
     const esperado = Math.max(0, st.cur), dif = q - esperado, tol = stkTol(ins, st.cons);
     st.ajuste += dif;
     st.ajustes.push({ m, ins, t:e.t, esperado, contado:q, dif, tol,
-                      fuera:!ins.manual && Math.abs(dif) > tol + 1e-6 });
+                      fuera:!ins.manual && Math.abs(dif) > tol + 1e-6,
+                      base:st.base, bRepo:st.bRepo, bVenta:st.bVenta, bCort:st.bCort });
+    if (m.fecha === dia) st.dAjuste += dif;
     st.cur = q; st.cons = 0;
+    nuevaBase(st, q, e.t, m, "conteo");
   });
+  fotoDia();
 
   const filas = INSUMOS.map(ins => {
     const st = E[ins.id];
@@ -2500,6 +2521,7 @@ function stockCalc(movs, ordenes, dia){
     return { ins, actual, vendido, tasa, minutos, pct, est, vendidoDia, quedaCierre, llevar,
              ini:st.ini, iniT:st.iniT, tope:st.tope, repo:st.repo, venta:st.venta, cort:st.cort,
              ajuste:st.ajuste, ajustes:st.ajustes, consDesde:st.cons, iniFijo:!!iniFijo[ins.id],
+             dia:{ ini:st.dHoy ? st.ini : st.dIni, hoy:st.dHoy, repo:st.dRepo, venta:st.dVenta, cort:st.dCort, ajuste:st.dAjuste },
              movHoy:delDia.some(m => m.insumo === ins.id && m.tipo !== "aviso") };
   });
   const avisos = delDia.filter(m => m.tipo === "aviso");
@@ -2620,8 +2642,9 @@ function panelStock(feria, ordenes, dia, nombre){
       " Abajo igual ves lo que se consumió según las ventas.</div>"
     : "";
 
-  const filas = c.filas.slice().sort((a, b) => (STK_EST[a.est].o - STK_EST[b.est].o) ||
-    ((a.minutos == null ? 1e9 : a.minutos) - (b.minutos == null ? 1e9 : b.minutos)));
+  // Siempre en el orden de la lista de insumos, igual que las diferencias y el cuadre:
+  // lo urgente se distingue por el color, no moviendo las tarjetas de sitio.
+  const filas = c.filas.slice();
   const tarjetas = '<div class="stk-grid">' + filas.map(r => {
     const e = STK_EST[r.est], q = fmtStock(r.ins, r.actual);
     // La barra se mide contra lo que arrancó la feria + lo repuesto: un conteo no la vuelve a llenar.
@@ -2633,7 +2656,7 @@ function panelStock(feria, ordenes, dia, nombre){
     else if (r.minutos != null && c.esHoy)
       pron = r.minutos >= c.minCierre ? "Alcanza para hoy (al ritmo actual)" :
         "Se acaba ≈ " + horaEn(r.minutos) + " · en " + duracion(r.minutos);
-    else if (r.vendido) pron = "Vendido: " + fmtStock(r.ins, r.vendido).v;
+    else if (r.vendido) pron = "Vendido hoy: " + fmtStock(r.ins, r.vendido).v;
     else pron = "Sin ventas todavía";
     if (r.ins.salsa && r.est !== "sin") pron += " · estimado: cuenta las bolsas para afinar";
     if (r.ini != null && !r.movHoy && c.diaPrevio && r.iniT < new Date(dia + "T00:00:00-05:00").getTime())
@@ -2642,7 +2665,10 @@ function panelStock(feria, ordenes, dia, nombre){
     const difMal = pendIns.has(r.ins.id);
     const traza = r.ini == null ? "" : '<div class="st">Inició con ' + fmtStock(r.ins, r.ini).v +
       (r.repo ? " · repuesto +" + fmtStock(r.ins, r.repo).v : "") +
-      (!r.ins.manual && Math.abs(r.ajuste) > 1e-6 ? ' · <span class="' + (difMal ? "mal" : "dif") + '">conteos ' + fmtDif(r.ins, r.ajuste) + "</span>" : "") + "</div>";
+      (!r.ins.manual ? " · vendido −" + fmtStock(r.ins, r.venta).v : "") +
+      (r.cort ? " · cortesías −" + fmtStock(r.ins, r.cort).v : "") +
+      (!r.ins.manual && Math.abs(r.ajuste) > 1e-6 ? ' · <span class="' + (difMal ? "mal" : "dif") + '">conteos ' + fmtDif(r.ins, r.ajuste) + "</span>" : "") +
+      (!r.ins.manual ? " = <b>" + fmtStock(r.ins, r.actual).v + "</b>" : "") + "</div>";
     return '<div class="stk-card" data-ins="' + r.ins.id + '" data-est="' + r.est + '" style="--c:' + e.c + '">' +
       '<div class="sn"><b>' + esc(r.ins.n) + '</b><span class="stk-pill">' + e.t + "</span></div>" +
       '<div class="sv num">' + q.v + "</div><div class=\"ss\">" + esc(q.s) + "</div>" +
@@ -2727,7 +2753,24 @@ function difGrupos(c){
              rev:!sinRev && ultRev ? ultRev.m : null, ult,
              notas:Array.from(new Set([].concat.apply([], conteos.map(k => k.notas)))) };
   }).filter(g => g.conteos.some(k => Math.abs(k.dif) > 1e-6))
-    .sort((a, b) => (b.pend - a.pend) || (b.fuera - a.fuera) || (b.ult.t - a.ult.t));
+    .sort((a, b) => INSUMOS.indexOf(a.ins) - INSUMOS.indexOf(b.ins));      // mismo orden que las tarjetas y el cuadre
+}
+
+/* La cuenta del día de un insumo, en una línea que se lee de izquierda a
+   derecha: con cuánto arrancó + lo repuesto − lo vendido − las cortesías
+   ± lo que corrigieron los conteos = lo que hay. */
+function cuentaDia(g){
+  const r = g.r, d = r && r.dia;
+  if (!d || d.ini == null) return "";
+  const ins = g.ins, f = x => fmtStock(ins, x).v;
+  const c = (lbl, v, cls) => '<span class="c' + (cls ? " " + cls : "") + '"><em>' + lbl + "</em>" + v + "</span>";
+  return '<div class="stk-cuenta">' +
+    c(d.hoy ? "Inicial" : "Arrancó el día", f(d.ini)) + '<span class="op">+</span>' +
+    c("Repuesto", d.repo ? f(d.repo) : "0") + '<span class="op">−</span>' +
+    c("Vendido", d.venta ? f(d.venta) : "0") + '<span class="op">−</span>' +
+    c("Cortesías", d.cort ? f(d.cort) : "0") + '<span class="op">±</span>' +
+    c("Conteos", Math.abs(d.ajuste) > 1e-6 ? fmtDif(ins, d.ajuste) : "0", d.ajuste < -1e-6 ? "neg" : d.ajuste > 1e-6 ? "pos" : "") + '<span class="op">=</span>' +
+    c("Hay ahora", "<b>" + f(r.actual) + "</b>") + "</div>";
 }
 
 /* Una fila por insumo: cuánto faltó o sobró en el día (el neto), cuánto hay
@@ -2748,11 +2791,18 @@ function panelDiferencias(c){
     const motivo = g.fuera ? (g.notas.length ? '<span class="nt">Motivo: “' + esc(g.notas.join("” · “")) + "”</span>"
       : '<span class="nt mal">Nadie dejó motivo</span>') : "";
     const hist = g.conteos.map(k => {
-      const varias = k.partes.length > 1;
+      const varias = k.partes.length > 1, a0 = k.partes[0], b = a0.base;
+      const desde = b ? '<span class="sub">' + (b.tipo === "inicial" ? "Desde el inicial (" : "Desde el conteo anterior (") + f(b.q) +
+          (b.quien && b.tipo !== "inicial" ? ", " + esc(b.quien.split(" ")[0]) : "") + " " + horaDe(new Date(b.t)) + ")" +
+          (a0.bRepo ? " · + repuesto " + f(a0.bRepo) : "") +
+          " · − vendido " + (a0.bVenta ? f(a0.bVenta) : "0") +
+          (a0.bCort ? " · − cortesías " + f(a0.bCort) : "") +
+          " = el sistema esperaba " + f(k.esperado) + "</span>" : "";
       return '<li><span class="h">' + horaDe(new Date(k.t)) + "</span> <b>" + esc(k.quien || "—") + "</b> · el sistema decía " + f(k.esperado) +
         ", contó <b>" + f(k.contado) + "</b> → " +
         (Math.abs(k.dif) < 1e-6 ? '<span class="ok">cuadró</span>'
           : '<span class="' + (k.dif < 0 ? "neg" : "pos") + '">' + fmtDif(ins, k.dif) + "</span>" + (k.fuera ? "" : ' <span class="ok">(en margen)</span>')) +
+        desde +
         (varias ? '<span class="sub">Lo escribió ' + k.partes.length + " veces seguidas (" +
           k.partes.map(a => f(a.contado)).join(" → ") + "): se toma lo último.</span>" : "") +
         (k.notas.length ? '<span class="sub">“' + esc(k.notas.join("” · “")) + "”</span>" : k.fuera ? '<span class="sub mal">Sin motivo</span>' : "") +
@@ -2762,7 +2812,7 @@ function panelDiferencias(c){
     return '<div class="stk-dif-g" data-difg="' + ins.id + '">' +
       '<div class="stk-dif-f"><div class="q"><b>' + esc(ins.n) + "</b>" +
         "<small>Hay ahora <b>" + f(g.r && g.r.actual) + "</b> · último conteo " + f(g.ult.contado) + " (" + esc(g.ult.quien || "—") + " " + horaDe(new Date(g.ult.t)) + ")</small>" +
-        motivo + "</div>" +
+        motivo + cuentaDia(g) + "</div>" +
         '<div class="d num ' + (Math.abs(g.neto) < 1e-6 ? "" : g.neto < 0 ? "neg" : "pos") + '">' + (Math.abs(g.neto) < 1e-6 ? "0" : fmtDif(ins, g.neto)) +
           '<span class="dl">' + (g.neto < -1e-6 ? "faltó en el día" : g.neto > 1e-6 ? "sobró en el día" : "en el día") + "</span></div>" +
         '<div class="e">' + est +
