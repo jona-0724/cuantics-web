@@ -576,9 +576,10 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-dif-g .stk-dif-f{border-top:0}
 .stk-dif-f .q small b{display:inline;font-size:inherit;color:var(--ink)}
 .stk-dif-f .d .dl{display:block;font-family:var(--f-body,inherit);font-size:11.5px;color:var(--ink-3);font-weight:600}
-.stk-cuenta{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 8px;margin:8px 0 2px}
+.stk-cuenta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 2px}
 .stk-cuenta .c{display:flex;flex-direction:column;font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .stk-cuenta .c em{font-style:normal;font-size:11px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}
+.stk-cuenta .c small{font-size:11.5px;font-weight:500;color:var(--ink-3)}
 .stk-cuenta .c.neg{color:var(--bad)}.stk-cuenta .c.pos{color:var(--warn)}
 .stk-cuenta .op{color:var(--ink-3);font-weight:700;padding-bottom:1px}
 .stk-hist{margin:0 0 10px}
@@ -2209,10 +2210,10 @@ function tabInventario(){
      "u"   unidades sueltas (tomates), con decimales
      "L"   litros                                                         */
 const INSUMOS = [
-  { id:"pan",         n:"Pan brioche",            uso:"u",      paq:15,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 15",        cuenta:"pu" },
-  { id:"hamburguesa", n:"Carne de hamburguesa",   uso:"u",      paq:14,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 14",        cuenta:"pu" },
-  { id:"salchicha",   n:"Salchicha (hot dog)",    uso:"u",      paq:20,    pn:"paquete",pnp:"paquetes", pdesc:"paquete de 20",      cuenta:"pu" },
-  { id:"chorizo",     n:"Chorizo",                uso:"u",      paq:10,    pn:"paquete",pnp:"paquetes", pdesc:"paquete de 10",      cuenta:"pu" },
+  { id:"pan",         n:"Pan brioche",            uso:"u",      un1:"pan", un:"panes",       paq:15,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 15",        cuenta:"pu" },
+  { id:"hamburguesa", n:"Carne de hamburguesa",   uso:"u",      un1:"carne", un:"carnes",       paq:14,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 14",        cuenta:"pu" },
+  { id:"salchicha",   n:"Salchicha (hot dog)",    uso:"u",      un1:"salchicha", un:"salchichas",       paq:20,    pn:"paquete",pnp:"paquetes", pdesc:"paquete de 20",      cuenta:"pu" },
+  { id:"chorizo",     n:"Chorizo",                uso:"u",      un1:"chorizo", un:"chorizos",       paq:10,    pn:"paquete",pnp:"paquetes", pdesc:"paquete de 10",      cuenta:"pu" },
   { id:"cheddar",     n:"Queso cheddar",          uso:"slices", paq:12,    pn:"paquete",pnp:"paquetes", pdesc:"paquete de 12 slices",cuenta:"pu" },
   { id:"papas",       n:"Papas nativas",          uso:"g",      paq:2500,  pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 2.5 kg",    cuenta:"kg" },
   { id:"papas_hilo",  n:"Papas al hilo",          uso:"g",      paq:500,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 500 g",     cuenta:"kg" },
@@ -2224,8 +2225,8 @@ const INSUMOS = [
   { id:"maracuya",    n:"Concentrado maracuyá",   uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa 2 L, rinde 12 L",cuenta:"paq", refresco:true },
   { id:"chicha",      n:"Concentrado chicha",     uso:"ml",     paq:12000, pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa 2 L, rinde 12 L",cuenta:"paq", refresco:true },
   { id:"agua",        n:"Agua de mesa",           uso:"ml",     paq:7000,  pn:"bidón",  pnp:"bidones",  pdesc:"bidón de 7 L",       cuenta:"L" },
-  { id:"vaso12",      n:"Vasos 12 oz",            uso:"u",      paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
-  { id:"vaso9",       n:"Vasos 9 oz",             uso:"u",      paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
+  { id:"vaso12",      n:"Vasos 12 oz",            uso:"u",      un1:"vaso", un:"vasos",       paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
+  { id:"vaso9",       n:"Vasos 9 oz",             uso:"u",      un1:"vaso", un:"vasos",       paq:50,    pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 50",        cuenta:"pu" },
   { id:"mayonesa",    n:"Mayonesa",               uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
   { id:"ketchup",     n:"Kétchup",                uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
   { id:"mostaza",     n:"Mostaza",                uso:"g",      paq:850,   pn:"bolsa",  pnp:"bolsas",   pdesc:"bolsa de 850 g",     cuenta:"paq", salsa:true },
@@ -2320,7 +2321,7 @@ function fmtStock(ins, x){
   if (x == null) return { v:"—", s:ins.pdesc };
   const paqs = x / ins.paq;
   const enPaq = r1(paqs) + " " + (Math.abs(r1(paqs)) === 1 ? ins.pn : ins.pnp);
-  if (ins.cuenta === "pu") return { v:Math.round(x) + " " + ins.uso, s:"≈ " + enPaq + " · " + ins.pdesc };
+  if (ins.cuenta === "pu") return { v:Math.round(x) + " " + unidad(ins, x), s:"≈ " + enPaq + " · " + ins.pdesc };
   if (ins.cuenta === "kg") return { v:r1(x / 1000) + " kg", s:"≈ " + enPaq + " · " + ins.pdesc };
   if (ins.cuenta === "L")  return { v:r1(x / 1000) + " L", s:"≈ " + enPaq + " · " + ins.pdesc };
   if (ins.cuenta === "u")  return { v:r1(x) + " " + ins.uso, s:ins.paq === 1 ? ins.pdesc : "≈ " + enPaq + " · " + ins.pdesc };
@@ -2328,6 +2329,10 @@ function fmtStock(ins, x){
     : ins.uso === "g" ? r1(x / 1000) + " kg" : Math.round(x) + " " + ins.uso;
   return { v:enPaq, s:"≈ " + sub + " · " + ins.pdesc };
 }
+/* "panes" / "pan", "vasos" / "vaso"…: el nombre de lo que se cuenta, nunca una "u" suelta. */
+function unidad(ins, x){ return ins.un ? (Math.abs(Math.round(x)) === 1 ? ins.un1 : ins.un) : ins.uso; }
+/* Cuántos paquetes son: "5 bolsas", "2.5 paquetes". */
+function enPaquetes(ins, x){ const p = r1(x / ins.paq); return p + " " + (Math.abs(p) === 1 ? ins.pn : ins.pnp); }
 /* Una diferencia con signo, en la unidad en que se cuenta: "−2 u", "+0.3 kg". */
 function fmtDif(ins, d){
   if (Math.abs(d) < 1e-6) return "0";
@@ -2763,14 +2768,18 @@ function cuentaDia(g){
   const r = g.r, d = r && r.dia;
   if (!d || d.ini == null) return "";
   const ins = g.ins, f = x => fmtStock(ins, x).v;
-  const c = (lbl, v, cls) => '<span class="c' + (cls ? " " + cls : "") + '"><em>' + lbl + "</em>" + v + "</span>";
+  // Debajo de cada número, lo mismo en bolsas / paquetes, que es como se compra y se trae.
+  const paq = x => ins.cuenta === "pu" && x ? '<small>' + enPaquetes(ins, Math.abs(x)) + "</small>" : "";
+  const c = (lbl, v, x, cls) => '<span class="c' + (cls ? " " + cls : "") + '"><em>' + lbl + "</em>" + v + paq(x) + "</span>";
+  const aj = d.ajuste, ajs = Math.abs(aj) > 1e-6;
   return '<div class="stk-cuenta">' +
-    c(d.hoy ? "Inicial" : "Arrancó el día", f(d.ini)) + '<span class="op">+</span>' +
-    c("Repuesto", d.repo ? f(d.repo) : "0") + '<span class="op">−</span>' +
-    c("Vendido", d.venta ? f(d.venta) : "0") + '<span class="op">−</span>' +
-    c("Cortesías", d.cort ? f(d.cort) : "0") + '<span class="op">±</span>' +
-    c("Conteos", Math.abs(d.ajuste) > 1e-6 ? fmtDif(ins, d.ajuste) : "0", d.ajuste < -1e-6 ? "neg" : d.ajuste > 1e-6 ? "pos" : "") + '<span class="op">=</span>' +
-    c("Hay ahora", "<b>" + f(r.actual) + "</b>") + "</div>";
+    c(d.hoy ? "Con cuánto arrancó" : "Con cuánto arrancó hoy", f(d.ini), d.ini) + '<span class="op">+</span>' +
+    c("Llegó después", d.repo ? f(d.repo) : "nada", d.repo) + '<span class="op">−</span>' +
+    c("Se vendió", d.venta ? f(d.venta) : "nada", d.venta) + '<span class="op">−</span>' +
+    c("Se regaló (cortesías)", d.cort ? f(d.cort) : "nada", d.cort) + '<span class="op">' + (aj < 0 ? "−" : "+") + "</span>" +
+    c(aj < -1e-6 ? "Faltó al contar" : aj > 1e-6 ? "Sobró al contar" : "Diferencia al contar",
+      ajs ? fmtStock(ins, Math.abs(aj)).v : "nada", aj, aj < -1e-6 ? "neg" : aj > 1e-6 ? "pos" : "") + '<span class="op">=</span>' +
+    c("Hay ahora", "<b>" + f(r.actual) + "</b>", r.actual) + "</div>";
 }
 
 /* Una fila por insumo: cuánto faltó o sobró en el día (el neto), cuánto hay
@@ -2907,7 +2916,7 @@ function formStock(c){
         : r && r.actual != null ? (F.modo === "conteo" ? "Sistema: " : "Ahora: ") + fmtStock(ins, r.actual).v : ins.pdesc;
       const campo = (k, ph, lbl) => '<label class="stk-f"><input type="number" inputmode="decimal" min="0" step="any" placeholder="' + ph + '"' +
         ' data-stk="' + ins.id + ":" + k + '" value="' + esc(v[k] == null ? "" : v[k]) + '"><span>' + lbl + "</span></label>";
-      const ins2 = ins.cuenta === "pu" ? campo("p", "0", ins.pnp) + campo("u", "0", "sueltos (" + ins.uso + ")")
+      const ins2 = ins.cuenta === "pu" ? campo("p", "0", ins.pnp) + campo("u", "0", (ins.un || ins.uso) + " sueltos")
         : ins.cuenta === "kg" ? campo("k", "0", "kg")
         : ins.cuenta === "L" ? campo("k", "0", "litros")
         : ins.cuenta === "u" ? campo("k", "0", ins.uso)
