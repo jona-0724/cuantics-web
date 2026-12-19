@@ -601,7 +601,28 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-cuadre-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
 .stk-cuadre-top h3{margin:0;flex:1}
 .stk-revb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.stk-cuadre td:last-child{white-space:nowrap}
+/* El cuadre entra entero en el ancho de la pantalla: sin barra para desplazar. */
+.stk-cuadre{table-layout:auto;font-size:13px}
+.stk-cuadre th{white-space:normal;letter-spacing:.06em;font-size:10.5px;line-height:1.25;padding:6px 5px;vertical-align:bottom}
+.stk-cuadre td{padding:7px 5px;white-space:normal}
+.stk-cuadre td.n{font-weight:600}
+.stk-cuadre td.n small{display:block;font-weight:400;font-size:11px}
+.stk-cuadre td.rev{width:1%;text-align:right}
+.stk-revb{display:grid;grid-template-columns:1fr 1fr;gap:4px;min-width:170px}
+.stk-revb .btn.sm{padding:4px 6px;font-size:11.5px;border-radius:7px;white-space:nowrap}
+.stk-revb .btn.sm:first-child{grid-column:1 / -1}
+.stk-cuadre td.rev .ok,.stk-cuadre td.rev .mal{white-space:nowrap;font-size:12px}
+@media (max-width:820px){
+  .stk-cuadre thead{display:none}
+  .stk-cuadre,.stk-cuadre tbody,.stk-cuadre tr,.stk-cuadre td{display:block;width:100%}
+  .stk-cuadre tr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+  .stk-cuadre td{border:0;padding:3px 0;text-align:right;display:flex;justify-content:space-between;gap:12px}
+  .stk-cuadre td.n{font-size:15px;text-align:left;display:block;padding-bottom:6px}
+  .stk-cuadre td[data-l]::before{content:attr(data-l);color:var(--ink-3);font-size:12px;text-align:left}
+  .stk-cuadre td small.stk-quien{display:inline;margin-left:6px}
+  .stk-cuadre td.rev{width:100%;display:block;padding-top:8px}
+  .stk-revb{min-width:0}
+}
 .stk-cuadre small.stk-quien{display:block;font-size:11px;color:var(--ink-3);font-weight:500}
 .stk-cuenta .c small{font-size:11.5px;font-weight:500;color:var(--ink-3)}
 .stk-cuenta .c.neg{color:var(--bad)}.stk-cuenta .c.pos{color:var(--warn)}
@@ -2987,7 +3008,7 @@ function panelCuadre(c, pendIns){
     "<b>Conteo del personal</b> es el número que escribieron los chicos al contar" + (delDia ? " ese día" : " la última vez") + "; " +
     "<b>± Conteos</b> es cuánto sobró o faltó contra lo esperado. <b>Hay</b> es ese conteo menos lo que se vendió después." +
     (delDia ? " Cada día arranca de lo que dejó el anterior: si hoy queda saneado, mañana empieza limpio." : "") + "</div>" +
-    '<div style="overflow-x:auto"><table class="inv-t stk-t stk-cuadre"><thead><tr><th>Insumo</th><th>' + (delDia ? "Arrancó" : "Inicial") + "</th>" +
+    '<table class="inv-t stk-t stk-cuadre"><thead><tr><th>Insumo</th><th>' + (delDia ? "Arrancó" : "Inicial") + "</th>" +
     "<th>+ Reposición</th><th>− Ventas</th><th>− Cortesías</th><th>− Uso interno</th><th>Conteo del personal</th><th>± Conteos</th><th>= Hay</th>" +
     (esAdmin() ? "<th>Revisión</th>" : "") + "</tr></thead><tbody>" +
     filas.map(r => {
@@ -2995,18 +3016,19 @@ function panelCuadre(c, pendIns){
       const d = delDia ? r.dia : { ini:r.ini, repo:r.repo, venta:r.venta, cort:r.cort, uso:r.uso, ajuste:r.ajuste };
       const uVer = u && (!delDia || u.fecha === c.dia) ? Object.assign({}, u, { q:u.contado != null ? u.contado : u.q }) : null;
       const v = x => x ? f(x) : "—";
-      return "<tr><td>" + esc(r.ins.n) + (!delDia && r.iniFijo ? " <small>inicial fijado</small>" : "") + "</td>" +
-        '<td class="num">' + (d.ini == null ? "—" : f(d.ini)) + "</td>" +
-        '<td class="num">' + v(d.repo) + "</td>" +
-        '<td class="num">' + v(d.venta) + "</td>" +
-        '<td class="num">' + v(d.cort) + "</td>" +
-        '<td class="num">' + v(d.uso) + "</td>" +
-        '<td class="num">' + (uVer ? f(uVer.q) + quienCuenta(uVer) : '<span class="mut">' + (delDia ? "no contaron" : "sin contar") + "</span>") + "</td>" +
-        '<td class="num' + (mal ? " cero" : "") + '">' + (Math.abs(d.ajuste) > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>" +
-        '<td class="num"><b>' + f(r.actual) + "</b>" + (enRefDe(r) ? '<small class="stk-quien">' + f(cerradoDe(r)) +
+      // data-l: en el celular cada fila se vuelve una tarjeta y la etiqueta va al lado del número.
+      return '<tr><td class="n">' + esc(r.ins.n) + (!delDia && r.iniFijo ? "<small>inicial fijado</small>" : "") + "</td>" +
+        '<td class="num" data-l="' + (delDia ? "Arrancó" : "Inicial") + '">' + (d.ini == null ? "—" : f(d.ini)) + "</td>" +
+        '<td class="num" data-l="+ Reposición">' + v(d.repo) + "</td>" +
+        '<td class="num" data-l="− Ventas">' + v(d.venta) + "</td>" +
+        '<td class="num" data-l="− Cortesías">' + v(d.cort) + "</td>" +
+        '<td class="num" data-l="− Uso interno">' + v(d.uso) + "</td>" +
+        '<td class="num" data-l="Conteo del personal">' + (uVer ? f(uVer.q) + quienCuenta(uVer) : '<span class="mut">' + (delDia ? "no contaron" : "sin contar") + "</span>") + "</td>" +
+        '<td class="num' + (mal ? " cero" : "") + '" data-l="± Conteos">' + (Math.abs(d.ajuste) > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>" +
+        '<td class="num" data-l="= Hay"><b>' + f(r.actual) + "</b>" + (enRefDe(r) ? '<small class="stk-quien">' + f(cerradoDe(r)) +
           (r.ins.refresco ? " cerradas" : " en bidones") + " + " + r1(enRefDe(r) / 1000) + " L en refresquera</small>" : "") + "</td>" +
-          (esAdmin() ? "<td>" + revCuadre(r, delDia ? c.dia : null) + "</td>" : "") + "</tr>";
-    }).join("") + "</tbody></table></div></div>";
+          (esAdmin() ? '<td class="rev">' + revCuadre(r, delDia ? c.dia : null) + "</td>" : "") + "</tr>";
+    }).join("") + "</tbody></table></div>";
 }
 
 /* La revisión de una fila del cuadre, de un toque:
