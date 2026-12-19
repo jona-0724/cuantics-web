@@ -265,9 +265,14 @@
       if (a.p_estado === "entregado"){ o.entregada_en = t; o.cocinero_id = _D.perfil.id; }
     },
     registrar_stock: a => {
-      (a.p_movs || []).forEach(m => _D.stock.push({ id:uid(), feria_id:a.p_feria, fecha:HOY, tipo:m.tipo, insumo:m.insumo,
+      (a.p_movs || []).forEach(m => {
+        if (m.tipo === "uso" && !String(m.nota || "").trim()) throw new Error("Todo uso interno lleva motivo: escribe para qué se usó.");
+        if (m.cuando && !_admin) throw new Error("Solo el administrador puede anotar algo con otra hora.");
+      });
+      (a.p_movs || []).forEach(m => _D.stock.push({ id:uid(), feria_id:a.p_feria,
+        fecha:m.cuando ? new Intl.DateTimeFormat("en-CA", { timeZone:"America/Lima" }).format(new Date(m.cuando)) : HOY, tipo:m.tipo, insumo:m.insumo,
         cantidad:m.tipo === "aviso" ? null : m.cantidad, esperado:m.esperado == null ? null : m.esperado,
-        nota:m.nota || null, creado_en:new Date().toISOString(),
+        nota:m.nota || null, creado_en:m.cuando || new Date().toISOString(),
         por_nombre:_D.perfil.nombre, atendido_en:null, revision:null }));
     },
     revisar_ajuste_stock: a => {
