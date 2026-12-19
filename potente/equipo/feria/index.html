@@ -4297,8 +4297,10 @@ async function manejarClick(ev){
       setTimeout(() => { if (S.sheet && S.sheet.t === "ticket" && S.sheet.num === num) cerrarSheet(); }, 5000);
     } catch(e){
       s.enviando = false; pintarModal();
-      toast(S.editando ? "No se pudo guardar la corrección: " + (e.message || "")
-                       : "No se pudo registrar el pedido. Revisa la conexión e inténtalo otra vez.");
+      // Si la base rechazó una cortesía sin motivo, se dice eso y no "revisa la conexión".
+      toast(/cortes/i.test((e && e.message) || "") ? e.message
+        : S.editando ? "No se pudo guardar la corrección: " + (e.message || "")
+                     : "No se pudo registrar el pedido. Revisa la conexión e inténtalo otra vez.");
       console.error(e);
     }
     return;
