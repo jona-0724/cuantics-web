@@ -2529,6 +2529,7 @@ function stockCalc(movs, ordenes, dia){
     if (st.cur == null){ arrancar(st, m.insumo, q, e.t, m); if (m.fecha === dia) st.dHoy = true; return; }   // la carga
     const esperado = Math.max(0, st.cur), dif = q - esperado, tol = stkTol(ins, st.cons);
     st.ajuste += dif;
+    if (dif < 0) st.porDia[m.fecha] = (st.porDia[m.fecha] || 0) - dif;       // lo que faltó al contar también se fue
     st.ajustes.push({ m, ins, t:e.t, esperado, contado:q, dif, tol,
                       fuera:!ins.manual && Math.abs(dif) > tol + 1e-6,
                       base:st.base, bRepo:st.bRepo, bVenta:st.bVenta, bCort:st.bCort, bUso:st.bUso });
@@ -2565,7 +2566,7 @@ function stockCalc(movs, ordenes, dia){
     // de un día así, no está bien aunque hoy todavía no haya ritmo de venta.
     const diaRef = Object.keys(st.porDia).filter(d => d < dia).sort((a, b) => st.porDia[b] - st.porDia[a])[0] || null;
     const usoRef = diaRef ? st.porDia[diaRef] : 0;
-    const faltaHoy = Math.max(0, usoRef - vendido);
+    const faltaHoy = Math.max(0, usoRef * (1 + STK_COLCHON) - vendido);      // con el mismo colchón que «Para mañana»
     let corto = false;
     if (!ins.manual && actual != null && actual > 0 && faltaHoy > 0 && actual < faltaHoy){
       corto = true;
@@ -2720,8 +2721,10 @@ function panelStock(feria, ordenes, dia, nombre){
         "Se acaba ≈ " + horaEn(r.minutos) + " · en " + duracion(r.minutos);
     else if (r.vendido) pron = "Vendido hoy: " + fmtStock(r.ins, r.vendido).v;
     else pron = "Sin ventas todavía";
-    if (r.corto) pron = "El " + diaLargo(r.diaRef) + " se usaron " + fmtStock(r.ins, r.usoRef).v + ": lo que queda no alcanza para un día así. " +
-      (r.ins.paq ? "Trae " + Math.ceil((r.usoRef - r.vendido - r.actual) / r.ins.paq - 0.001) + " " + (Math.ceil((r.usoRef - r.vendido - r.actual) / r.ins.paq - 0.001) === 1 ? r.ins.pn : r.ins.pnp) + " más." : "") +
+    const traer = r.corto && r.ins.paq ? Math.max(1, Math.ceil((r.usoRef * (1 + STK_COLCHON) - r.vendido - r.actual) / r.ins.paq - 0.001)) : 0;
+    if (r.corto) pron = "El " + diaLargo(r.diaRef) + " se fueron " + fmtStock(r.ins, r.usoRef).v + " (ventas, cortesías y lo que faltó al contar): " +
+      "lo que queda no alcanza para un día así con " + Math.round(STK_COLCHON * 100) + "% de colchón. " +
+      (traer ? "Trae " + traer + " " + (traer === 1 ? r.ins.pn : r.ins.pnp) + " más." : "") +
       (r.vendido ? " · Vendido hoy: " + fmtStock(r.ins, r.vendido).v : "");
     if (r.ins.salsa && r.est !== "sin") pron += " · estimado: cuenta las bolsas para afinar";
     if (r.ini != null && !r.movHoy && c.diaPrevio && r.iniT < new Date(dia + "T00:00:00-05:00").getTime())
