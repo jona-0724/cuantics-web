@@ -3062,7 +3062,18 @@ function revManual(r, dia){
       : '<span class="mal">Recontar · ' + quien(ult.m) + "</span>";
   }
   const ids = cs.map(a => a.m.id).join(",");
-  return '<span class="stk-revb">' +
+  // Si subió entre conteos puede ser una reposición sin anotar; si bajó, algo
+  // que se usó para otra cosa. Los dos botones hacen lo mismo que en el resto.
+  const aj = cs.filter(a => Math.abs(a.dif) > 1e-6), neto = aj.reduce((t, a) => t + a.dif, 0);
+  let extra = "";
+  if (aj.length && Math.abs(neto) > 1e-6){
+    const clave = aj.slice().sort((x, y) => neto > 0 ? y.dif - x.dif : x.dif - y.dif)[0];
+    const cuando = new Date(clave.t - 60000).toISOString(), q = Math.round(Math.abs(neto) * 100) / 100;
+    extra = neto > 0
+      ? '<button class="btn sm" data-cuadrepo="' + r.ins.id + "|" + q + "|" + cuando + '" title="Se trajo y no se anotó">Fue reposición</button>'
+      : '<button class="btn sm" data-cuadruso="' + r.ins.id + "|" + q + "|" + cuando + '" title="Se usó para otra cosa: elige para qué">Fue uso interno</button>';
+  }
+  return '<span class="stk-revb">' + extra +
     '<button class="btn ghost sm" data-stkrev="' + ids + ':ok">Cuadra</button>' +
     '<button class="btn ghost sm" data-stkrev="' + ids + ':observado">Recontar</button></span>';
 }
