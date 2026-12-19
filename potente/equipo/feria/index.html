@@ -600,6 +600,8 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-recontar .fila b{flex:1}
 .stk-cuadre-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
 .stk-cuadre-top h3{margin:0;flex:1}
+.stk-revb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.stk-cuadre td:last-child{white-space:nowrap}
 .stk-cuadre small.stk-quien{display:block;font-size:11px;color:var(--ink-3);font-weight:500}
 .stk-cuenta .c small{font-size:11.5px;font-weight:500;color:var(--ink-3)}
 .stk-cuenta .c.neg{color:var(--bad)}.stk-cuenta .c.pos{color:var(--warn)}
@@ -2667,7 +2669,7 @@ function panelStock(feria, ordenes, dia, nombre){
       '<button class="btn ghost" data-stkform="aviso">Avisar que algo falta</button>' +
       (esAdmin() && c.arrancado ? '<button class="btn ghost" data-stkform="inicial">Fijar inicial</button>' : "") + "</div>" : "");
 
-  const form = puede && S.stkForm && S.stkForm.feria === feria ? formStock(c) : "";
+  const form = S.stkForm && S.stkForm.feria === feria && (puede || (esAdmin() && (S.stkForm.modo === "repo" || S.stkForm.modo === "uso"))) ? formStock(c) : "";
 
   const pend = c.avisos.filter(a => !a.atendido_en);
   const avisos = pend.length ? '<div class="panel stk-avisos"><h3>Avisos del equipo · ' + pend.length + "</h3>" +
@@ -2934,7 +2936,8 @@ function panelCuadre(c, pendIns){
     "<b>± Conteos</b> es cuánto sobró o faltó contra lo esperado. <b>Hay</b> es ese conteo menos lo que se vendió después." +
     (delDia ? " Cada día arranca de lo que dejó el anterior: si hoy queda saneado, mañana empieza limpio." : "") + "</div>" +
     '<div style="overflow-x:auto"><table class="inv-t stk-t stk-cuadre"><thead><tr><th>Insumo</th><th>' + (delDia ? "Arrancó" : "Inicial") + "</th>" +
-    "<th>+ Reposición</th><th>− Ventas</th><th>− Cortesías</th><th>− Uso interno</th><th>Conteo del personal</th><th>± Conteos</th><th>= Hay</th></tr></thead><tbody>" +
+    "<th>+ Reposición</th><th>− Ventas</th><th>− Cortesías</th><th>− Uso interno</th><th>Conteo del personal</th><th>± Conteos</th><th>= Hay</th>" +
+    (esAdmin() ? "<th>Revisión</th>" : "") + "</tr></thead><tbody>" +
     filas.map(r => {
       const f = x => chico(r.ins, x, fmtStock(r.ins, x).v), mal = pendIns.has(r.ins.id), u = r.ultConteo;
       const d = delDia ? r.dia : { ini:r.ini, repo:r.repo, venta:r.venta, cort:r.cort, uso:r.uso, ajuste:r.ajuste };
@@ -2948,8 +2951,45 @@ function panelCuadre(c, pendIns){
         '<td class="num">' + v(d.uso) + "</td>" +
         '<td class="num">' + (uVer ? f(uVer.q) + quienCuenta(uVer) : '<span class="mut">' + (delDia ? "no contaron" : "sin contar") + "</span>") + "</td>" +
         '<td class="num' + (mal ? " cero" : "") + '">' + (Math.abs(d.ajuste) > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>" +
-        '<td class="num"><b>' + f(r.actual) + "</b></td></tr>";
+        '<td class="num"><b>' + f(r.actual) + "</b></td>" + (esAdmin() ? "<td>" + revCuadre(r, delDia ? c.dia : null) + "</td>" : "") + "</tr>";
     }).join("") + "</tbody></table></div></div>";
+}
+
+/* La revisión de una fila del cuadre, de un toque:
+   · Sobró (+): «Fue reposición» anota esa cantidad como reposición un minuto
+     antes del conteo que la mostró, y la diferencia queda en cero.
+   · Faltó (−): «Fue uso interno» abre el formulario ya lleno (cantidad, día y
+     hora) para elegir para qué se usó.
+   · «Cuadra» la da por buena tal cual; «Recontar» la deja para el día siguiente. */
+function revCuadre(r, dia){
+  const ins = r.ins;
+  const aj = r.ajustes.filter(a => Math.abs(a.dif) > 1e-6 && (!dia || a.m.fecha === dia));
+  const neto = aj.reduce((s, a) => s + a.dif, 0);
+  if (!aj.length || Math.abs(neto) < 1e-6)
+    return r.ultConteo && (!dia || r.ultConteo.fecha === dia) ? '<span class="ok">✓ Sin diferencia</span>' : '<span class="mut">—</span>';
+  const fuera = Math.abs(neto) > stkTol(ins, r.venta) + 1e-6;
+  if (!fuera) return '<span class="ok">✓ En margen</span>';
+  const ids = aj.map(a => a.m.id).join(",");
+  const sinRev = aj.some(a => !a.m.revision);
+  const ult = aj.filter(a => a.m.revision).sort((a, b) => (a.m.atendido_en || "") < (b.m.atendido_en || "") ? 1 : -1)[0];
+  const quien = m => esc((m.atendido_por || "").split(" ")[0]);
+  if (!sinRev && ult) return ult.m.revision === "ok" ? '<span class="ok">✓ Cuadra · ' + quien(ult.m) + "</span>"
+    : '<span class="mal">Recontar · ' + quien(ult.m) + "</span>";
+  // El conteo que más mostró la diferencia: ahí se pone lo que faltó anotar.
+  const clave = aj.slice().sort((a, b) => neto > 0 ? b.dif - a.dif : a.dif - b.dif)[0];
+  const cuando = new Date(clave.t - 60000).toISOString(), q = Math.round(Math.abs(neto) * 100) / 100;
+  return '<span class="stk-revb">' +
+    (neto > 0 ? '<button class="btn sm" data-cuadrepo="' + ins.id + "|" + q + "|" + cuando + '" title="Se trajo y no se anotó">Fue reposición</button>'
+      : '<button class="btn sm" data-cuadruso="' + ins.id + "|" + q + "|" + cuando + '" title="Se usó para otra cosa: elige para qué">Fue uso interno</button>') +
+    '<button class="btn ghost sm" data-stkrev="' + ids + ':ok">Cuadra</button>' +
+    '<button class="btn ghost sm" data-stkrev="' + ids + ':observado">Recontar</button></span>';
+}
+/* Una cantidad en el formato del formulario de ese insumo. */
+function valsDe(ins, q){
+  if (ins.cuenta === "pu") return { u:q };
+  if (ins.cuenta === "paq") return { k:Math.round(q / ins.paq * 100) / 100 };
+  if (ins.cuenta === "u") return { k:q };
+  return { k:Math.round(q / 10) / 100 };
 }
 
 /* Lo que el administrador marcó «No cuadra» y nadie volvió a contar: arriba de
@@ -4233,6 +4273,26 @@ async function manejarClick(ev){
       ? "Falta correr en Supabase la migración cortesias_aprobacion." : "No se pudo guardar: " + error.message);
     toast(ok === "1" ? "Cortesía aprobada." : "Cortesía rechazada.");
     return refrescarAdmin();
+  }
+  if (t.hasAttribute("data-cuadrepo")){
+    const [id, q, cuando] = g("data-cuadrepo").split("|"), ins = insumo(id), t0 = new Date(cuando);
+    const txt = chico(ins, +q, fmtStock(ins, +q).v);
+    if (!confirm("¿Anotar " + txt + " de " + ins.n.toLowerCase() + " como reposición del " + diaLargo(diaDe(t0)) + " a las " + horaDe(t0).slice(0, 5) +
+      "?\n\nEs justo antes del conteo que mostró la diferencia, así queda en cero.")) return;
+    const { error } = await sb.rpc("registrar_stock", { p_feria:stkFeria(),
+      p_movs:[{ tipo:"repo", insumo:id, cantidad:+q, cuando, nota:"Reposición que no se anotó (desde el cuadre)" }] });
+    if (error) return toast("No se pudo guardar: " + error.message);
+    toast("Anotado como reposición.");
+    await cargarStock(stkFeria(), true);
+    return render();
+  }
+  if (t.hasAttribute("data-cuadruso")){
+    const [id, q, cuando] = g("data-cuadruso").split("|"), t0 = new Date(cuando);
+    S.stkForm = { feria:stkFeria(), modo:"uso", solo:id, vals:{ [id]:valsDe(insumo(id), +q) }, sel:[], nota:"", mot:{}, motx:{}, enviando:false,
+                  cdia:{ [id]:diaDe(t0) }, chora:{ [id]:horaDe(t0).slice(0, 5) } };
+    render();
+    const fm = document.querySelector(".stk-form"); if (fm) fm.scrollIntoView({ block:"start", behavior:"smooth" });
+    return;
   }
   if (t.hasAttribute("data-stkrev")){
     const [ids, rev] = g("data-stkrev").split(":");
