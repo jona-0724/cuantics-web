@@ -617,7 +617,7 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .inv-t.stk-cuadre td.rev{width:1%;text-align:right}
 .stk-revb{display:grid;grid-template-columns:1fr 1fr;gap:4px;min-width:170px}
 .stk-revb .btn.sm{padding:4px 6px;font-size:11.5px;border-radius:7px;white-space:nowrap}
-.stk-revb .btn.sm:first-child{grid-column:1 / -1}
+.stk-revb .btn.sm:first-child:nth-last-child(3){grid-column:1 / -1}
 .inv-t.stk-cuadre td.rev .ok,.inv-t.stk-cuadre td.rev .mal{white-space:nowrap;font-size:12px}
 @media (max-width:820px){
   .inv-t.stk-cuadre thead{display:none}
@@ -3016,7 +3016,7 @@ function panelCuadre(c, pendIns){
           ? '<td class="num" data-l="± Conteos">' + (d.ajuste < -1e-6 ? "se usó " + f(-d.ajuste) : d.ajuste > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>"
           : '<td class="num' + (mal ? " cero" : "") + '" data-l="± Conteos">' + (Math.abs(d.ajuste) > 1e-6 ? fmtDif(r.ins, d.ajuste) : "—") + "</td>") +
         '<td class="num" data-l="= Hay"><b>' + f(r.actual) + "</b></td>" +
-          (esAdmin() ? '<td class="rev">' + (r.ins.manual ? '<span class="mut">Se cuenta a mano</span>' : revCuadre(r, delDia ? c.dia : null)) + "</td>" : "") + "</tr>";
+          (esAdmin() ? '<td class="rev">' + (r.ins.manual ? revManual(r, delDia ? c.dia : null) : revCuadre(r, delDia ? c.dia : null)) + "</td>" : "") + "</tr>";
     }).join("") + "</tbody></table></div>";
 }
 
@@ -3046,6 +3046,23 @@ function revCuadre(r, dia){
   return '<span class="stk-revb">' +
     (neto > 0 ? '<button class="btn sm" data-cuadrepo="' + ins.id + "|" + q + "|" + cuando + '" title="Se trajo y no se anotó">Fue reposición</button>'
       : '<button class="btn sm" data-cuadruso="' + ins.id + "|" + q + "|" + cuando + '" title="Se usó para otra cosa: elige para qué">Fue uso interno</button>') +
+    '<button class="btn ghost sm" data-stkrev="' + ids + ':ok">Cuadra</button>' +
+    '<button class="btn ghost sm" data-stkrev="' + ids + ':observado">Recontar</button></span>';
+}
+/* Lo que se cuenta a mano (concentrados, agua): no hay «esperado» contra qué
+   comparar, así que el administrador mira lo que contaron y lo da por bueno
+   («Cuadra») o pide que lo vuelvan a contar («Recontar»). */
+function revManual(r, dia){
+  const cs = r.ajustes.filter(a => !dia || a.m.fecha === dia);
+  if (!cs.length) return '<span class="mut">—</span>';
+  const quien = m => esc((m.atendido_por || "").split(" ")[0]);
+  if (cs.every(a => a.m.revision)){
+    const ult = cs.slice().sort((a, b) => (a.m.atendido_en || "") < (b.m.atendido_en || "") ? 1 : -1)[0];
+    return ult.m.revision === "ok" ? '<span class="ok">✓ Cuadra · ' + quien(ult.m) + "</span>"
+      : '<span class="mal">Recontar · ' + quien(ult.m) + "</span>";
+  }
+  const ids = cs.map(a => a.m.id).join(",");
+  return '<span class="stk-revb">' +
     '<button class="btn ghost sm" data-stkrev="' + ids + ':ok">Cuadra</button>' +
     '<button class="btn ghost sm" data-stkrev="' + ids + ':observado">Recontar</button></span>';
 }
