@@ -2482,7 +2482,7 @@ function stockCalc(movs, ordenes, dia){
   const E = {};
   INSUMOS.forEach(i => { E[i.id] = { cur:null, ini:null, iniT:null, tope:0, repo:0, venta:0, cort:0, uso:0, ajuste:0, ajustes:[], cons:0, vendido:0, reciente:0,
                                       base:null, bRepo:0, bVenta:0, bCort:0, bUso:0,              // desde el último conteo o el inicial
-                                      dIni:null, dHoy:false, dRepo:0, dVenta:0, dCort:0, dUso:0, dAjuste:0, porDia:{} }; });  // en el día que se mira
+                                      dIni:null, dHoy:false, dRepo:0, dVenta:0, dCort:0, dUso:0, dAjuste:0, porDia:{}, ajDia:{} }; });  // en el día que se mira
   const nuevaBase = (st, q, t, m, tipo) => { st.base = { q, t, quien:m ? m.por_nombre : "", tipo, fecha:m ? m.fecha : null }; st.bRepo = 0; st.bVenta = 0; st.bCort = 0; st.bUso = 0; };
   const arrancar = (st, id, q, t, m) => {
     const x = iniFijo[id] ? +iniFijo[id].cantidad : q;
@@ -2529,7 +2529,7 @@ function stockCalc(movs, ordenes, dia){
     if (st.cur == null){ arrancar(st, m.insumo, q, e.t, m); if (m.fecha === dia) st.dHoy = true; return; }   // la carga
     const esperado = Math.max(0, st.cur), dif = q - esperado, tol = stkTol(ins, st.cons);
     st.ajuste += dif;
-    if (dif < 0) st.porDia[m.fecha] = (st.porDia[m.fecha] || 0) - dif;       // lo que faltó al contar también se fue
+    st.ajDia[m.fecha] = (st.ajDia[m.fecha] || 0) + dif;      // neto del día: un conteo mal escrito y su corrección se compensan
     st.ajustes.push({ m, ins, t:e.t, esperado, contado:q, dif, tol,
                       fuera:!ins.manual && Math.abs(dif) > tol + 1e-6,
                       base:st.base, bRepo:st.bRepo, bVenta:st.bVenta, bCort:st.bCort, bUso:st.bUso });
@@ -2564,8 +2564,11 @@ function stockCalc(movs, ordenes, dia){
     // Contra un día de feria: lo que se usó el día anterior que más se usó
     // (ventas + cortesías + uso interno). Si lo que queda no cubre lo que falta
     // de un día así, no está bien aunque hoy todavía no haya ritmo de venta.
-    const diaRef = Object.keys(st.porDia).filter(d => d < dia).sort((a, b) => st.porDia[b] - st.porDia[a])[0] || null;
-    const usoRef = diaRef ? st.porDia[diaRef] : 0;
+    // Lo que se fue cada día: ventas + cortesías + uso interno + lo que faltó al contar (neto del día).
+    const seFue = d => (st.porDia[d] || 0) + Math.max(0, -(st.ajDia[d] || 0));
+    const diaRef = Array.from(new Set(Object.keys(st.porDia).concat(Object.keys(st.ajDia)))).filter(d => d < dia)
+      .sort((a, b) => seFue(b) - seFue(a))[0] || null;
+    const usoRef = diaRef ? seFue(diaRef) : 0;
     const faltaHoy = Math.max(0, usoRef * (1 + STK_COLCHON) - vendido);      // con el mismo colchón que «Para mañana»
     let corto = false;
     if (!ins.manual && actual != null && actual > 0 && faltaHoy > 0 && actual < faltaHoy){
