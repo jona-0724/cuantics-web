@@ -2343,7 +2343,14 @@ function fmtDif(ins, d){
   if (Math.abs(d) < 1e-6) return "0";
   const v = fmtStock(ins, Math.abs(d));
   const txt = ins.cuenta === "paq" ? r1(Math.abs(d) / ins.paq) + " " + (r1(Math.abs(d) / ins.paq) === 1 ? ins.pn : ins.pnp) : v.v;
-  return (d < 0 ? "−" : "+") + txt;
+  return (d < 0 ? "−" : "+") + chico(ins, Math.abs(d), txt);
+}
+/* Si al redondear una cantidad que no es cero sale "0 bolsas" o "0 kg", se dice
+   en la unidad chica (hojas, g, ml): nunca un "−0" que no se entiende. */
+function chico(ins, x, txt){
+  if (x > 1e-6 && parseFloat(String(txt).replace(",", ".")) === 0)
+    return Math.max(1, Math.round(x)) + " " + (ins.un ? unidad(ins, x) : ins.uso);
+  return txt;
 }
 /* Lo que se escribió en el formulario, pasado a unidad de uso. */
 function aUso(ins, v){
@@ -2772,9 +2779,9 @@ function difGrupos(c){
 function cuentaDia(g){
   const r = g.r, d = r && r.dia;
   if (!d || d.ini == null) return "";
-  const ins = g.ins, f = x => fmtStock(ins, x).v;
+  const ins = g.ins, f = x => chico(ins, x, fmtStock(ins, x).v);
   // Debajo de cada número, lo mismo en bolsas / paquetes, que es como se compra y se trae.
-  const paq = x => ins.cuenta === "pu" && x ? '<small>' + enPaquetes(ins, Math.abs(x)) + "</small>" : "";
+  const paq = x => ins.cuenta === "pu" && x && r1(Math.abs(x) / ins.paq) !== 0 ? '<small>' + enPaquetes(ins, Math.abs(x)) + "</small>" : "";
   const c = (lbl, v, x, cls) => '<span class="c' + (cls ? " " + cls : "") + '"><em>' + lbl + "</em>" + v + paq(x) + "</span>";
   const aj = d.ajuste, ajs = Math.abs(aj) > 1e-6;
   return '<div class="stk-cuenta">' +
@@ -2783,7 +2790,7 @@ function cuentaDia(g){
     c("Se vendió", d.venta ? f(d.venta) : "nada", d.venta) + '<span class="op">−</span>' +
     c("Se regaló (cortesías)", d.cort ? f(d.cort) : "nada", d.cort) + '<span class="op">' + (aj < 0 ? "−" : "+") + "</span>" +
     c(aj < -1e-6 ? "Faltó al contar" : aj > 1e-6 ? "Sobró al contar" : "Diferencia al contar",
-      ajs ? fmtStock(ins, Math.abs(aj)).v : "nada", aj, aj < -1e-6 ? "neg" : aj > 1e-6 ? "pos" : "") + '<span class="op">=</span>' +
+      ajs ? f(Math.abs(aj)) : "nada", aj, aj < -1e-6 ? "neg" : aj > 1e-6 ? "pos" : "") + '<span class="op">=</span>' +
     c("Hay ahora", "<b>" + f(r.actual) + "</b>", r.actual) + "</div>";
 }
 
