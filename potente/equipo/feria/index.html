@@ -549,10 +549,13 @@ body.p0-arrastre{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .stk-f{display:flex;flex-direction:column;align-items:center;gap:3px}
 .stk-f input{width:84px;height:44px;text-align:center;font-size:18px;font-weight:700;border-radius:11px}
 .stk-f span{font-size:11px;color:var(--ink-3);max-width:92px;text-align:center;line-height:1.15}
-.stk-fh input{width:200px;font-size:14px;font-weight:600}
+.stk-fh{display:flex;flex-direction:column;gap:6px;max-width:330px}
+.stk-fh .lbl{font-size:11px;color:var(--ink-3)}
+.stk-fh .stk-chips{margin:0;gap:6px}.stk-fh .opt{padding:6px 10px;font-size:12.5px}
+.stk-hora{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2)}
+.stk-hora input{width:120px;height:38px;font-size:15px;font-weight:700;text-align:center}
 .stk-form .stk-ins{flex-wrap:wrap;justify-content:flex-end}
-@media (max-width:640px){.stk-form .inv-row{flex-wrap:wrap}.stk-form .inv-n{flex-basis:100%}.stk-form .stk-ins{width:100%;justify-content:flex-start}.stk-fh{flex-basis:100%}.stk-fh input{width:100%;max-width:none}.stk-fh span{max-width:none}}
-.stk-fh span{max-width:200px}
+@media (max-width:640px){.stk-form .inv-row{flex-wrap:wrap}.stk-form .inv-n{flex-basis:100%}.stk-form .stk-ins{width:100%;justify-content:flex-start}.stk-fh{flex-basis:100%;max-width:none}}
 .stk-guia{display:block;margin-top:4px;font-size:11.5px;color:var(--ink-3)}
 .stk-chips{display:flex;flex-wrap:wrap;gap:7px}
 .stk-chips .opt{padding:9px 12px;font-size:14px}
@@ -3012,8 +3015,13 @@ function formStock(c){
       // El administrador puede anotar, insumo por insumo, cuándo llegó de verdad algo que se olvidó registrar.
       const conHora = (F.modo === "repo" || F.modo === "uso") && esAdmin();
       const u = r && r.ultConteo;
-      const hora = conHora ? '<label class="stk-f stk-fh"><input type="datetime-local" data-stkcuando="' + ins.id + '" max="' + aLocal(new Date()) + '"' +
-        ' value="' + esc((F.cuandoIns || {})[ins.id] || "") + '"><span>' + (F.modo === "repo" ? "¿Cuándo llegó?" : "¿Cuándo se usó?") + " Vacío = ahora</span></label>" : "";
+      // Un toque para el día (solo los días de la feria) y la hora aparte.
+      const dSel = (F.cdia || {})[ins.id] || "";
+      const hora = conHora ? '<div class="stk-fh"><span class="lbl">' + (F.modo === "repo" ? "¿Cuándo llegó?" : "¿Cuándo se usó?") + "</span>" +
+        '<div class="stk-chips">' + [["", "Ahora"]].concat(diasFeriaStk(F.feria).map(d => [d, d === diaDe(new Date()) ? "Hoy" : diaLargo(d)])).map(([d, t]) =>
+          '<button class="opt" data-stkcdia="' + ins.id + "|" + d + '" aria-pressed="' + (dSel === d) + '">' + esc(t) + "</button>").join("") + "</div>" +
+        (dSel ? '<label class="stk-hora">a las <input type="time" data-stkchora="' + ins.id + '" value="' + esc((F.chora || {})[ins.id] || "") + '"></label>' : "") +
+        "</div>" : "";
       const guia = conHora && u ? '<span class="stk-guia">Último conteo: ' + (diaDe(new Date(u.t)) !== diaDe(new Date()) ? diaLargo(diaDe(new Date(u.t))) + " " : "") +
         horaDe(new Date(u.t)) + " (" + esc((u.quien || "").split(" ")[0]) + "). Si llegó antes de ese conteo, pon una hora anterior.</span>" : "";
       return '<div class="inv-row' + (n === 0 ? " pri" : "") + '"><div class="inv-n"><b>' + esc(ins.n) + "</b><span>" + esc(ins.pdesc) + " · " + esc(hay) + "</span>" + guia + "</div>" +
@@ -3031,6 +3039,14 @@ function formStock(c){
     '<button class="btn primary" id="stkGuardar"' + (F.enviando ? " disabled" : "") + ">" +
     (F.enviando ? "Guardando…" : F.modo === "aviso" ? "Enviar aviso" : F.modo === "repo" ? "Sumar al stock" : F.modo === "uso" ? "Descontar del stock"
       : F.modo === "inicial" ? "Guardar inicial" : "Guardar conteo") + "</button></div></div>";
+}
+/* Los días de la feria hasta hoy, del más reciente al primero. */
+function diasFeriaStk(feriaId){
+  const f = S.ferias.find(x => x.id === feriaId), hoy = diaDe(new Date());
+  if (!f || !f.inicio) return [hoy];
+  const fin = f.fin && f.fin < hoy ? f.fin : hoy, out = [];
+  for (let d = new Date(f.inicio + "T12:00:00-05:00"); diaDe(d) <= fin && out.length < 15; d = new Date(d.getTime() + 864e5)) out.push(diaDe(d));
+  return out.reverse();
 }
 /* Un Date como valor de <input type="datetime-local"> (hora de Lima). */
 function aLocal(d){
@@ -3118,9 +3134,10 @@ async function guardarStock(){
     }
     if (F.modo === "repo" || F.modo === "uso"){
       for (const m of movs){
-        const v = (F.cuandoIns || {})[m.insumo];
-        if (!v) continue;
-        const t = new Date(v);
+        const d = (F.cdia || {})[m.insumo], h = (F.chora || {})[m.insumo];
+        if (!d) continue;
+        if (!h) return toast("Pon a qué hora llegó " + insumo(m.insumo).n.toLowerCase() + ".");
+        const t = new Date(d + "T" + h + ":00-05:00");
         if (isNaN(t)) return toast("La hora de " + insumo(m.insumo).n.toLowerCase() + " no se entiende.");
         if (t.getTime() > Date.now() + 120000) return toast("La hora de " + insumo(m.insumo).n.toLowerCase() + " no puede ser en el futuro.");
         m.cuando = t.toISOString();
@@ -3135,7 +3152,7 @@ async function guardarStock(){
     else toast("No se pudo guardar: " + error.message);
     return render();
   }
-  toast(F.modo === "aviso" ? "Aviso enviado." : F.modo === "repo" ? (Object.keys(F.cuandoIns || {}).some(k => F.cuandoIns[k]) ? "Reposición anotada con su hora." : "Reposición sumada.")
+  toast(F.modo === "aviso" ? "Aviso enviado." : F.modo === "repo" ? (Object.keys(F.cdia || {}).some(k => F.cdia[k]) ? "Reposición anotada con su hora." : "Reposición sumada.")
     : F.modo === "uso" ? "Descontado del stock." : F.modo === "inicial" ? "Inicial guardado." : "Stock actualizado.");
   S.stkForm = null;
   await cargarStock(F.feria, true);
@@ -4192,6 +4209,13 @@ async function manejarClick(ev){
     if (k >= 0) sel.splice(k, 1); else sel.push(id);
     return render();
   }
+  if (t.hasAttribute("data-stkcdia") && S.stkForm){
+    const [id, d] = g("data-stkcdia").split("|");
+    (S.stkForm.cdia = S.stkForm.cdia || {})[id] = d;
+    render();
+    const h = document.querySelector('[data-stkchora="' + id + '"]'); if (h && !h.value) h.focus();
+    return;
+  }
   if (t.hasAttribute("data-stkuso") && S.stkForm){
     const m = g("data-stkuso"); S.stkForm.umot = S.stkForm.umot === m ? "" : m;
     return render();
@@ -4587,8 +4611,8 @@ document.addEventListener("input", ev => {
   if (motStk){ S.stkForm.motx[motStk] = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.stkForm && ev.target.id === "stkNota"){ S.stkForm.nota = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.stkForm && ev.target.id === "stkUsoTxt"){ S.stkForm.utxt = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
-  const cuandoStk = S.stkForm && ev.target.getAttribute && ev.target.getAttribute("data-stkcuando");
-  if (cuandoStk){ (S.stkForm.cuandoIns = S.stkForm.cuandoIns || {})[cuandoStk] = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
+  const horaStk = S.stkForm && ev.target.getAttribute && ev.target.getAttribute("data-stkchora");
+  if (horaStk){ (S.stkForm.chora = S.stkForm.chora || {})[horaStk] = ev.target.value; ev.target.setAttribute("value", ev.target.value); }
   if (S.inv && ev.target.id === "invNota"){ S.inv.nota = ev.target.value; invTocar(); invPintarEstado(); }
 });
 
